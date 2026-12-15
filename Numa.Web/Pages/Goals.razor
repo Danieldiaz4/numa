@@ -1,0 +1,87 @@
+@page "/ajustes/objetivos"
+@implements IDisposable
+@inject AppState State
+@inject SavingsGoalService GoalService
+@inject IDialogService Dialogs
+@inject ILogger<Goals> Logger
+
+<PageTitle>Objetivos de ahorro · Numa</PageTitle>
+
+<div class="d-flex align-center gap-1 mb-4">
+    <MudIconButton Icon="@Icons.Material.Rounded.ArrowBack" Href="ajustes" aria-label="Volver a Ajustes" Edge="Edge.Start" />
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="flex-grow-1">Objetivos</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Add" Size="Size.Small"
+               OnClick="() => Dialogs.ShowGoalDialogAsync()">
+        Nuevo
+    </MudButton>
+</div>
+
+@if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error" Class="my-4">
+        No se pudieron cargar los objetivos. Vuelve a intentarlo en unos segundos.
+    </MudAlert>
+}
+else if (_goals is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+}
+else if (_goals.Count == 0)
+{
+    <EmptyState Icon="@Icons.Material.Rounded.Savings" Title="Sin objetivos de ahorro"
+                Text="Crea uno (vacaciones, un coche, un colchón para imprevistos) y ve apuntando lo que apartas.">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Add" Class="mt-3"
+                   OnClick="() => Dialogs.ShowGoalDialogAsync()">
+            Crear objetivo
+        </MudButton>
+    </EmptyState>
+}
+else
+{
+    var total = _goals.Sum(g => g.SavedAmount);
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2 px-1">
+        Apartado en total: <b class="mud-text-primary">@Format.Money(total)</b>
+    </MudText>
+    <MudPaper Class="pa-2" Elevation="0" Outlined="true">
+        @foreach (var goal in _goals)
+        {
+            <GoalRow @key="goal.Id" Goal="goal" />
+        }
+    </MudPaper>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2 px-1">
+        Numa solo lleva la cuenta: el dinero lo apartas tú en tu banco. Lo apartado no cuenta como gasto.
+    </MudText>
+}
+
+@code {
+    private bool _loadFailed;
+    private IReadOnlyList<SavingsGoal>? _goals;
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnStateChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _goals = await GoalService.GetAllAsync();
+            _loadFailed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cargar los objetivos.");
+            _loadFailed = true;
+        }
+    }
+
+    private void OnStateChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

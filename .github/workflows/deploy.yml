@@ -1,0 +1,70 @@
+# Compila, prueba y publica Numa en GitHub Pages en cada push a master.
+# Requisito: Settings → Pages → Build and deployment → Source: "GitHub Actions".
+name: Desplegar en GitHub Pages
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Un solo despliegue a la vez; no se cancela el que está en curso.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Tests
+        run: dotnet test Numa.Tests --configuration Release
+
+      # La base se fija ANTES de publicar para que el hash de index.html en
+      # service-worker-assets.js coincida con el archivo servido.
+      # Repositorio <usuario>.github.io → "/"; cualquier otro → "/<repo>/".
+      - name: Ruta base
+        run: |
+          repo="${{ github.event.repository.name }}"
+          owner="${{ github.repository_owner }}"
+          if [ "${repo,,}" = "${owner,,}.github.io" ]; then base="/"; else base="/${repo}/"; fi
+          echo "Base: $base"
+          sed -i "s|<base href=\"/\" />|<base href=\"${base}\" />|" Numa.Web/wwwroot/index.html
+          grep -F "<base href=\"${base}\" />" Numa.Web/wwwroot/index.html
+
+      - name: Publicar
+        run: dotnet publish Numa.Web --configuration Release --output "${{ runner.temp }}/publish"
+
+      # GitHub Pages no tiene fallback SPA: 404.html = index.html para rutas profundas.
+      # .nojekyll para que se sirvan las carpetas que empiezan por "_" (_framework, _content).
+      - name: Preparar sitio
+        run: |
+          site="${{ runner.temp }}/publish/wwwroot"
+          cp "$site/index.html" "$site/404.html"
+          touch "$site/.nojekyll"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/publish/wwwroot
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

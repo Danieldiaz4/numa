@@ -1,0 +1,234 @@
+@page "/estadisticas"
+@implements IDisposable
+@inject AppState State
+@inject ExpenseService Expenses
+@inject CategoryService CategoryService
+@inject BudgetService Budgets
+@inject ILogger<Statistics> Logger
+
+<PageTitle>Estadísticas · Numa</PageTitle>
+
+<div class="page-header">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Estadísticas</MudText>
+    <MonthSelector Short="true" />
+</div>
+
+<div class="d-flex justify-end mb-2">
+    <MudButton Href="estadisticas/anual" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small"
+               EndIcon="@Icons.Material.Rounded.ChevronRight">
+        Resumen anual
+    </MudButton>
+</div>
+
+@if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error" Class="my-4">
+        No se pudieron cargar las estadísticas. Vuelve a intentarlo en unos segundos.
+    </MudAlert>
+}
+else if (_projection is not { } projection || _comparison is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+}
+else
+{
+    @if (projection is { Projected: decimal projected, IsFinal: false } && projection.Spent > 0)
+    {
+        <MudPaper Class="pa-4 mb-4" Elevation="0" Outlined="true">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Proyección a fin de mes</MudText>
+            <MudText Typo="Typo.h4" HtmlTag="p" Class="font-weight-bold tabular-nums">@Format.Money(projected)</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary">
+                Al ritmo actual de @Format.Money(projection.DailyPace!.Value) al día
+            </MudText>
+            @if (projection.ProjectedRemaining is decimal remaining)
+            {
+                <MudAlert Severity="@(remaining < 0 ? Severity.Warning : Severity.Success)" Dense="true" Class="mt-3"
+                          Icon="@(remaining < 0 ? Icons.Material.Rounded.TrendingUp : Icons.Material.Rounded.CheckCircle)">
+                    @if (remaining < 0)
+                    {
+                        <span>Te pasarías <b>@Format.Money(-remaining)</b> del presupuesto de @Format.Money(projection.Budget!.Value).</span>
+                    }
+                    else
+                    {
+                        <span>Te sobrarían <b>@Format.Money(remaining)</b> del presupuesto de @Format.Money(projection.Budget!.Value).</span>
+                    }
+                </MudAlert>
+            }
+        </MudPaper>
+    }
+
+    @if (_slices.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Rounded.Insights"
+                    Title="Sin gastos este mes"
+                    Text="Cuando registres gastos verás aquí su evolución, en qué categorías se van y cómo se compara con el mes anterior." />
+    }
+    else
+    {
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="section-header">Evolución del mes</MudText>
+        <MudPaper Class="pa-3 mb-4" Elevation="0" Outlined="true">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block px-1">
+                @(projection.Budget is null
+                    ? "Gasto acumulado día a día. Define un presupuesto para compararlo con el ritmo ideal."
+                    : "Gasto acumulado frente al ritmo ideal para no pasarte del presupuesto.")
+            </MudText>
+            <CumulativeChart Items="_cumulative" />
+        </MudPaper>
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="section-header">Gasto por categoría</MudText>
+        <MudPaper Class="pa-3 mb-4" Elevation="0" Outlined="true">
+            <CategoryDonut Items="_slices" />
+
+            <ul class="donut-legend">
+                @foreach (var slice in _slices)
+                {
+                    <li @key="slice.CategoryId">
+                        <span class="legend-dot" style="background-color: @(slice.Category?.Color ?? CategoryColors.Fallback)" aria-hidden="true"></span>
+                        <MudText Typo="Typo.body2" Class="flex-grow-1 text-truncate">@(slice.Category?.Name ?? "Sin categoría")</MudText>
+                        <MudText Typo="Typo.body2" Class="mud-text-secondary tabular-nums">@slice.Share.ToString("P0")</MudText>
+                        <MudText Typo="Typo.body2" Class="tabular-nums font-weight-medium legend-amount">@Format.Money(slice.Spent)</MudText>
+                    </li>
+                }
+            </ul>
+        </MudPaper>
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="section-header">Frente a @Format.MonthOnly(_comparison.PreviousMonth).ToLower()</MudText>
+        <MudPaper Class="pa-2 mb-4" Elevation="0" Outlined="true">
+            <div class="px-2 pt-1">
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                    @(_comparison.UpToDay is int day ? $"Del día 1 al {day} de cada mes" : "Meses completos")
+                </MudText>
+            </div>
+
+            @if (_comparison.PreviousTotal == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary pa-2">
+                    @Format.MonthOnly(_comparison.PreviousMonth) no tiene gastos en ese periodo con los que comparar.
+                </MudText>
+            }
+            else
+            {
+                <div class="d-flex align-baseline px-2 py-2 gap-2">
+                    <MudText Typo="Typo.body1" Class="flex-grow-1">
+                        Total @Format.Money(_comparison.CurrentTotal)
+                        <span class="mud-text-secondary"> · antes @Format.Money(_comparison.PreviousTotal)</span>
+                    </MudText>
+                    <MudText Typo="Typo.body1" Class="@($"font-weight-bold tabular-nums {DeltaClass(_comparison.Difference)}")">
+                        @(_comparison.ChangeRatio is decimal ratio ? (ratio > 0 ? "+" : "") + ratio.ToString("P0") : "")
+                    </MudText>
+                </div>
+                <div role="list">
+                    @foreach (var item in _comparison.Items)
+                    {
+                        <CategoryComparisonRow @key="item.CategoryId" Item="item" />
+                    }
+                </div>
+            }
+        </MudPaper>
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="section-header">Mayores gastos</MudText>
+        <MudPaper Class="pa-2 mb-4" Elevation="0" Outlined="true">
+            @foreach (var expense in _top)
+            {
+                <ExpenseRow @key="expense.Id" Expense="expense" Category="_categories.GetValueOrDefault(expense.CategoryId)"
+                            Today="State.Today" />
+            }
+        </MudPaper>
+
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="section-header">Media por día de la semana</MudText>
+        <MudPaper Class="pa-3 mb-4" Elevation="0" Outlined="true">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block px-1">
+                Lo que sueles gastar cada día, contando los días sin gastos.
+            </MudText>
+            <WeekdayChart Items="_weekdays" Height="200" />
+        </MudPaper>
+    }
+
+    @if (_monthly.Any(t => t.Spent > 0))
+    {
+        <MudText Typo="Typo.h6" HtmlTag="h2" Class="section-header">Mes a mes</MudText>
+        <MudPaper Class="pa-3" Elevation="0" Outlined="true">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block px-1">
+                @if (_monthlyAverage is decimal average)
+                {
+                    <span>Media de los meses cerrados: <b>@Format.Money(average)</b>.</span>
+                }
+                @if (_monthly.Any(t => t.Budget is not null))
+                {
+                    <span> En rojo, los meses por encima del presupuesto.</span>
+                }
+            </MudText>
+            <MonthlyTotalsChart Items="_monthly" Selected="State.Month" />
+        </MudPaper>
+    }
+}
+
+@code {
+    private const int MonthsInHistory = 12;
+    private const int TopCount = 5;
+
+    private bool _loadFailed;
+    private MonthProjection? _projection;
+    private IReadOnlyList<CumulativePoint> _cumulative = [];
+    private IReadOnlyList<CategorySpending> _slices = [];
+    private MonthComparison? _comparison;
+    private IReadOnlyList<Expense> _top = [];
+    private IReadOnlyList<WeekdayAverage> _weekdays = [];
+    private IReadOnlyList<MonthTotal> _monthly = [];
+    private decimal? _monthlyAverage;
+    private Dictionary<Guid, Category> _categories = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnStateChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var month = State.Month;
+        var today = State.Today;
+        var first = month.AddMonths(-(MonthsInHistory - 1));
+
+        try
+        {
+            var expenses = await Expenses.GetForMonthsAsync(first, month);
+            var categories = await CategoryService.GetAllAsync();
+            var budgets = await Budgets.GetEffectiveForMonthsAsync(first, month);
+            var budget = budgets.TryGetValue(month, out var b) ? b : (decimal?)null;
+
+            _categories = categories.ToDictionary(c => c.Id);
+            _projection = SpendingStatistics.Project(month, budget, expenses, today);
+            _cumulative = SpendingStatistics.Cumulative(month, budget, expenses, today);
+            _slices = CategoryBreakdown.Calculate(month, categories, new Dictionary<Guid, decimal>(), expenses)
+                .Where(s => s.Spent > 0)
+                .ToList();
+            _comparison = SpendingStatistics.CompareWithPreviousMonth(month, categories, expenses, today);
+            _top = SpendingStatistics.TopExpenses(month, expenses, TopCount);
+            _weekdays = SpendingStatistics.WeekdayAverages(month, expenses, today);
+            _monthly = SpendingStatistics.MonthlyTotals(month, expenses, budgets, MonthsInHistory);
+            _monthlyAverage = SpendingStatistics.AverageOfClosedMonths(_monthly, today);
+            _loadFailed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cargar las estadísticas de {Month}.", month);
+            _loadFailed = true;
+        }
+    }
+
+    private static string DeltaClass(decimal difference) => difference switch
+    {
+        > 0 => "mud-error-text",
+        < 0 => "mud-success-text",
+        _ => "mud-text-secondary",
+    };
+
+    private void OnStateChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

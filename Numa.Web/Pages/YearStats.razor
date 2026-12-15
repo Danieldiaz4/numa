@@ -1,0 +1,209 @@
+@page "/estadisticas/anual"
+@implements IDisposable
+@inject AppState State
+@inject ExpenseService Expenses
+@inject CategoryService CategoryService
+@inject BudgetService Budgets
+@inject IncomeService Incomes
+@inject ILogger<YearStats> Logger
+
+<PageTitle>Resumen de @_year · Numa</PageTitle>
+
+<div class="page-header">
+<div class="d-flex align-center gap-1">
+    <MudIconButton Icon="@Icons.Material.Rounded.ArrowBack" Href="estadisticas" aria-label="Volver a Estadísticas" Edge="Edge.Start" />
+    <MudText Typo="Typo.h5" HtmlTag="h1">Resumen anual</MudText>
+</div>
+
+<div class="month-selector">
+    <MudIconButton Icon="@Icons.Material.Rounded.ChevronLeft" Size="Size.Small" aria-label="Año anterior" Disabled="_year <= ExpenseDates.Min.Year"
+                   OnClick="() => SetYearAsync(_year - 1)" />
+    <div class="month-selector-label">
+        <MudText Typo="Typo.subtitle2" aria-live="polite">@_year</MudText>
+        @if (_year != State.Today.Year)
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Class="month-selector-today"
+                       OnClick="() => SetYearAsync(State.Today.Year)">
+                Año actual
+            </MudButton>
+        }
+    </div>
+    <MudIconButton Icon="@Icons.Material.Rounded.ChevronRight" Size="Size.Small" aria-label="Año siguiente" Disabled="_year >= State.Today.Year"
+                   OnClick="() => SetYearAsync(_year + 1)" />
+</div>
+</div>
+
+@if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error" Class="my-4">
+        No se pudo cargar el resumen. Vuelve a intentarlo en unos segundos.
+    </MudAlert>
+}
+else if (_summary is not { } summary)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+}
+else if (summary.TotalSpent == 0)
+{
+    <EmptyState Icon="@Icons.Material.Rounded.Insights" Title="@($"Sin gastos en {_year}")"
+                Text="Cuando haya gastos ese año verás aquí su balance." />
+}
+else
+{
+    <div class="stat-grid mb-3">
+        <MudPaper Class="pa-3 stat-tile" Elevation="0" Outlined="true">
+            <span class="stat-icon" aria-hidden="true"><MudIcon Icon="@Icons.Material.Rounded.ReceiptLong" Size="Size.Small" /></span>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">@(IsCurrentYear ? "Gastado este año" : "Gastado en el año")</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="p" Class="tabular-nums">@Format.Money(summary.TotalSpent)</MudText>
+            @if (summary.PreviousTotal > 0)
+            {
+                var ratio = (summary.TotalSpent - summary.PreviousTotal) / summary.PreviousTotal;
+                <MudText Typo="Typo.caption" Class="@($"d-block tabular-nums {(ratio > 0 ? "mud-error-text" : "mud-success-text")}")">
+                    @((ratio > 0 ? "+" : "") + Format.Percent(ratio)) vs. @(_year - 1)
+                </MudText>
+            }
+        </MudPaper>
+
+        <MudPaper Class="pa-3 stat-tile" Elevation="0" Outlined="true">
+            <span class="stat-icon" aria-hidden="true"><MudIcon Icon="@Icons.Material.Rounded.CalendarMonth" Size="Size.Small" /></span>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Media mensual</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="p" Class="tabular-nums">@(summary.MonthlyAverage is decimal avg ? Format.Money(avg) : "—")</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                @(summary.MonthlyAverage is null ? "aún no hay meses cerrados" : "de los meses cerrados")
+            </MudText>
+        </MudPaper>
+
+        @if (summary.MostExpensiveMonth is { } top)
+        {
+            <MudPaper Class="pa-3 stat-tile" Elevation="0" Outlined="true">
+                <span class="stat-icon stat-icon-error" aria-hidden="true"><MudIcon Icon="@Icons.Material.Rounded.TrendingUp" Size="Size.Small" /></span>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Mes más caro</MudText>
+                <MudText Typo="Typo.h6" HtmlTag="p">@Format.MonthOnly(top.Month)</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block tabular-nums">@Format.Money(top.Spent)</MudText>
+            </MudPaper>
+        }
+
+        <MudPaper Class="pa-3 stat-tile" Elevation="0" Outlined="true">
+            @if (summary.Savings is decimal savings)
+            {
+                <span class="@($"stat-icon {(savings < 0 ? "stat-icon-error" : "stat-icon-success")}")" aria-hidden="true">
+                    <MudIcon Icon="@Icons.Material.Rounded.Savings" Size="Size.Small" />
+                </span>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Ahorro</MudText>
+                <MudText Typo="Typo.h6" HtmlTag="p" Class="@($"tabular-nums {(savings < 0 ? "mud-error-text" : "mud-success-text")}")">
+                    @Format.Money(savings)
+                </MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                    @(summary.SavingsRate is decimal rate && rate > 0 ? $"{Format.Percent(Math.Floor(rate * 100) / 100)} de " : "")@Format.Money(summary.TotalIncome!.Value) ingresados
+                    @(summary.IncomeMonths < summary.Months.Count ? $"(solo {summary.IncomeMonths} {(summary.IncomeMonths == 1 ? "mes" : "meses")} con ingresos)" : "")
+                </MudText>
+            }
+            else
+            {
+                <span class="stat-icon" aria-hidden="true"><MudIcon Icon="@Icons.Material.Rounded.Savings" Size="Size.Small" /></span>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Ahorro</MudText>
+                <MudText Typo="Typo.h6" HtmlTag="p">—</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">apunta tus ingresos en Inicio</MudText>
+            }
+        </MudPaper>
+    </div>
+
+    @if (summary.PreviousTotal > 0 && summary.BiggestIncrease is { } up)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2" Icon="@Icons.Material.Rounded.TrendingUp">
+            <b>@(up.Category?.Name ?? "Sin categoría")</b> es lo que más ha subido: @Format.SignedMoney(up.Difference)
+            @(up.ChangeRatio is decimal r ? $"({(r > 0 ? "+" : "")}{Format.Percent(r)})" : "") frente a @(_year - 1).
+        </MudAlert>
+    }
+    @if (summary.PreviousTotal > 0 && summary.BiggestDecrease is { } down)
+    {
+        <MudAlert Severity="Severity.Success" Dense="true" Class="mb-3" Icon="@Icons.Material.Rounded.TrendingDown">
+            <b>@(down.Category?.Name ?? "Sin categoría")</b> es lo que más ha bajado: @Format.SignedMoney(down.Difference)
+            @(down.ChangeRatio is decimal r ? $"({Format.Percent(r)})" : "") frente a @(_year - 1).
+        </MudAlert>
+    }
+
+    <MudText Typo="Typo.h6" HtmlTag="h2" Class="section-header">Mes a mes</MudText>
+    <MudPaper Class="pa-3 mb-4" Elevation="0" Outlined="true">
+        @if (summary.Months.Any(m => m.Budget is not null))
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block px-1">En rojo, los meses por encima del presupuesto.</MudText>
+        }
+        <MonthlyTotalsChart Items="_months" />
+    </MudPaper>
+
+    <MudText Typo="Typo.h6" HtmlTag="h2" Class="section-header">Por categoría</MudText>
+    <MudPaper Class="pa-2" Elevation="0" Outlined="true">
+        <div class="px-2 pt-1">
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                @(summary.PreviousTotal == 0 ? $"Sin gastos en {_year - 1} con los que comparar"
+                    : summary.ComparedUpTo is { } upTo
+                    ? $"Frente a {_year - 1} hasta el {upTo.Day} de {Format.MonthOnly(YearMonth.From(upTo)).ToLowerInvariant()}"
+                    : $"Frente a {_year - 1} completo")
+            </MudText>
+        </div>
+        <div role="list">
+            @foreach (var item in summary.Categories.Where(c => c.Current > 0 || c.Previous > 0))
+            {
+                <CategoryComparisonRow @key="item.CategoryId" Item="item" ComparedWith="el año anterior" />
+            }
+        </div>
+    </MudPaper>
+}
+
+@code {
+    private bool _loadFailed;
+    private int _year;
+    private YearSummary? _summary;
+    private IReadOnlyList<MonthTotal> _months = [];
+
+    private bool IsCurrentYear => _year == State.Today.Year;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _year = Math.Min(State.Month.Year, State.Today.Year);
+        State.Changed += OnStateChanged;
+        await LoadAsync();
+    }
+
+    private async Task SetYearAsync(int year)
+    {
+        _year = year;
+        _summary = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var year = _year;
+        var first = new YearMonth(year, 1);
+        var last = new YearMonth(year, 12);
+        try
+        {
+            var expenses = await Expenses.GetForMonthsAsync(new YearMonth(year - 1, 1), last);
+            var categories = await CategoryService.GetAllAsync();
+            var budgets = await Budgets.GetEffectiveForMonthsAsync(first, last);
+            var incomes = await Incomes.GetEffectiveForMonthsAsync(first, last);
+            if (year != _year)
+                return;
+
+            _summary = YearStatistics.Summarize(year, expenses, categories, budgets, incomes, State.Today);
+            // Lista nueva en cada carga para que el gráfico se redibuje.
+            _months = [.. _summary.Months];
+            _loadFailed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo cargar el resumen de {Year}.", year);
+            _loadFailed = true;
+        }
+    }
+
+    private void OnStateChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

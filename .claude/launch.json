@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "numa-web",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "Numa.Web", "--launch-profile", "http"],
+      "port": 5187
+    },
+    {
+      "name": "numa-web-alt",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "Numa.Web", "--no-launch-profile", "--urls", "http://localhost:5188"],
+      "port": 5188
+    }
+  ]
+}

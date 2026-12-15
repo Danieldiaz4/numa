@@ -1,0 +1,192 @@
+@page "/gastos"
+@implements IDisposable
+@inject AppState State
+@inject ExpenseService ExpenseService
+@inject IRepository<Category> CategoryRepository
+@inject ILogger<Expenses> Logger
+
+<PageTitle>Gastos · Numa</PageTitle>
+
+<div class="page-header">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Gastos</MudText>
+    <MonthSelector />
+</div>
+
+@if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error" Class="my-4">
+        No se pudieron cargar los gastos. Vuelve a intentarlo en unos segundos.
+    </MudAlert>
+}
+else if (_expenses is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+}
+else if (_expenses.Count == 0)
+{
+    <EmptyState Icon="@Icons.Material.Rounded.ReceiptLong"
+                Title="Sin gastos este mes"
+                Text="Pulsa el botón + para apuntar uno." />
+}
+else
+{
+    <div class="d-flex align-center gap-2 mb-3">
+        <MudTextField T="string" @bind-Value="_search" Placeholder="Buscar en notas y categorías" aria-label="Buscar en notas y categorías"
+                      Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="200" Clearable="true"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Rounded.Search" Class="numa-search flex-grow-1" />
+        <MudBadge Content="ExtraFilterCount" Visible="ExtraFilterCount > 0" Color="Color.Primary" Overlap="true" Dot="false">
+            <MudIconButton Icon="@Icons.Material.Rounded.Tune" Variant="@(_showFilters ? Variant.Filled : Variant.Outlined)"
+                           Color="Color.Primary" OnClick="() => _showFilters = !_showFilters"
+                           aria-label="Más filtros" aria-expanded="@(_showFilters ? "true" : "false")" aria-controls="expense-filters" />
+        </MudBadge>
+    </div>
+
+    @if (_showFilters)
+    {
+        <MudPaper id="expense-filters" Class="pa-3 mb-3 filter-panel" Elevation="0" Outlined="true">
+            <div>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-1" id="payment-filter-label">Forma de pago</MudText>
+                <ChoiceGroup TItem="PaymentMethod?" Items="PaymentOptions" LabelledBy="payment-filter-label"
+                             IsSelected="m => m == _paymentFilter" OnSelect="m => _paymentFilter = m"
+                             Class="filter-chips" ItemClass="filter-chip">
+                    @(context is { } method ? Format.PaymentMethodName(method) : "Todas")
+                </ChoiceGroup>
+            </div>
+            <div class="filter-amounts">
+                <AmountField Value="_minAmount" ValueChanged="v => _minAmount = v" Label="Importe desde" AllowZero="true" />
+                <AmountField Value="_maxAmount" ValueChanged="v => _maxAmount = v" Label="Importe hasta" AllowZero="true" />
+            </div>
+        </MudPaper>
+    }
+
+    @* Filtro por categoría: chips desplazables en horizontal; null = todas. *@
+    <ChoiceGroup TItem="FilterOption" Items="CategoryFilterOptions" Label="Filtrar por categoría"
+                 IsSelected="o => o.Category?.Id == _categoryFilter" OnSelect="o => _categoryFilter = o.Category?.Id"
+                 Class="filter-chips mb-3" ItemClass="filter-chip">
+        @if (context.Category is { } category)
+        {
+            <CategoryAvatar Category="category" />
+            @category.Name
+        }
+        else
+        {
+            <span>Todas</span>
+        }
+    </ChoiceGroup>
+
+    var filtered = Filtered.ToList();
+
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2 px-1">
+        @filtered.Count @(filtered.Count == 1 ? "gasto" : "gastos") · Total <b class="mud-text-primary">@Format.Money(filtered.Sum(e => e.Amount))</b>
+    </MudText>
+
+    @if (filtered.Count == 0)
+    {
+        <EmptyState Icon="@Icons.Material.Rounded.FilterAltOff" Title="Nada coincide con el filtro"
+                    Text="Prueba con otra búsqueda u otra categoría.">
+            <MudButton Variant="Variant.Text" Color="Color.Primary" OnClick="ClearFilters" Class="mt-2">Quitar filtros</MudButton>
+        </EmptyState>
+    }
+
+    @foreach (var day in filtered.GroupBy(e => e.Date))
+    {
+        <section @key="day.Key" class="mb-3">
+            <div class="day-header">
+                <h2>@Format.Day(day.Key, State.Today)</h2>
+                <span class="tabular-nums">@Format.Money(day.Sum(e => e.Amount))</span>
+            </div>
+            <MudPaper Class="pa-2" Elevation="0" Outlined="true">
+                @foreach (var expense in day)
+                {
+                    <ExpenseRow @key="expense.Id" Expense="expense" Category="_categories.GetValueOrDefault(expense.CategoryId)" />
+                }
+            </MudPaper>
+        </section>
+    }
+}
+
+@code {
+    private bool _loadFailed;
+    private IReadOnlyList<Expense>? _expenses;
+    private Dictionary<Guid, Category> _categories = [];
+    private string? _search;
+    private Guid? _categoryFilter;
+    private bool _showFilters;
+    private PaymentMethod? _paymentFilter;
+    private decimal? _minAmount;
+    private decimal? _maxAmount;
+
+    /// <summary>"Todas" (null) seguida de cada forma de pago.</summary>
+    private static readonly IReadOnlyList<PaymentMethod?> PaymentOptions =
+        [null, .. Enum.GetValues<PaymentMethod>().Select(m => (PaymentMethod?)m)];
+
+    /// <summary>Filtros del panel plegable activos, para el número sobre el botón.</summary>
+    private int ExtraFilterCount =>
+        (_paymentFilter is null ? 0 : 1) + (_minAmount is null ? 0 : 1) + (_maxAmount is null ? 0 : 1);
+
+    private IEnumerable<Category> UsedCategories =>
+        _expenses!.Select(e => e.CategoryId).Distinct()
+            .Select(id => _categories.GetValueOrDefault(id))
+            .OfType<Category>()
+            .OrderBy(c => c.Name);
+
+    /// <summary>"Todas" (null) seguida de las categorías con gastos este mes.</summary>
+    private IReadOnlyList<FilterOption> CategoryFilterOptions => [new(null), .. UsedCategories.Select(c => new FilterOption(c))];
+
+    /// <summary>Opción del filtro; sin categoría significa "Todas".</summary>
+    private sealed record FilterOption(Category? Category);
+
+    private IEnumerable<Expense> Filtered =>
+        _expenses!
+            .Where(e => _categoryFilter is null || e.CategoryId == _categoryFilter)
+            .Where(e => _paymentFilter is null || e.PaymentMethod == _paymentFilter)
+            .Where(e => (_minAmount is null || e.Amount >= _minAmount) && (_maxAmount is null || e.Amount <= _maxAmount))
+            .Where(e => string.IsNullOrWhiteSpace(_search) || Matches(e, _search.Trim()));
+
+    /// <summary>La búsqueda mira la nota y el nombre de la categoría.</summary>
+    private bool Matches(Expense expense, string text) =>
+        (expense.Note?.Contains(text, StringComparison.CurrentCultureIgnoreCase) ?? false)
+        || (_categories.GetValueOrDefault(expense.CategoryId)?.Name.Contains(text, StringComparison.CurrentCultureIgnoreCase) ?? false);
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnStateChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _categories = (await CategoryRepository.GetAllAsync()).ToDictionary(c => c.Id);
+            _expenses = await ExpenseService.GetForMonthAsync(State.Month);
+            _loadFailed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cargar los gastos de {Month}.", State.Month);
+            _loadFailed = true;
+            return;
+        }
+
+        if (_categoryFilter is Guid id && _expenses.All(e => e.CategoryId != id))
+            _categoryFilter = null;
+    }
+
+    private void ClearFilters()
+    {
+        _search = null;
+        _categoryFilter = null;
+        _paymentFilter = null;
+        _minAmount = null;
+        _maxAmount = null;
+    }
+
+    private void OnStateChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

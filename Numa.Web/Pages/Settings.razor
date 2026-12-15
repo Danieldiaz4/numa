@@ -1,0 +1,385 @@
+@page "/ajustes"
+@inject ThemeService ThemeService
+@inject IndexedDb Db
+@inject BackupService Backup
+@inject BrowserFiles Files
+@inject AppState State
+@inject TimeProvider Time
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject PinLockService Pin
+@inject ReminderService Reminders
+@inject BrowserPlatform Platform
+@inject ILogger<Settings> Logger
+
+<PageTitle>Ajustes · Numa</PageTitle>
+
+<MudText Typo="Typo.h5" HtmlTag="h1" Class="mb-4">Ajustes</MudText>
+
+<MudPaper Class="pa-4 mb-4" Elevation="0" Outlined="true">
+    <MudText Typo="Typo.subtitle1" HtmlTag="h2" Class="mb-2" id="theme-label">Tema</MudText>
+    <SegmentedChoice TValue="ThemeMode" Options="ThemeOptions" Value="ThemeService.Mode" ValueChanged="ThemeService.SetModeAsync"
+                     LabelledBy="theme-label" />
+</MudPaper>
+
+<MudPaper Class="pa-2 mb-4" Elevation="0" Outlined="true">
+    <a href="ajustes/categorias" class="list-row">
+        <MudIcon Icon="@Icons.Material.Rounded.Category" Color="Color.Primary" aria-hidden="true" />
+        <span class="flex-grow-1">
+            <MudText Typo="Typo.subtitle1">Categorías</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Crear, editar, iconos y colores</MudText>
+        </span>
+        <MudIcon Icon="@Icons.Material.Rounded.ChevronRight" Class="mud-text-secondary" aria-hidden="true" />
+    </a>
+    <a href="ajustes/recurrentes" class="list-row">
+        <MudIcon Icon="@Icons.Material.Rounded.EventRepeat" Color="Color.Primary" aria-hidden="true" />
+        <span class="flex-grow-1">
+            <MudText Typo="Typo.subtitle1">Gastos recurrentes</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Alquiler, suscripciones y otros pagos fijos</MudText>
+        </span>
+        <MudIcon Icon="@Icons.Material.Rounded.ChevronRight" Class="mud-text-secondary" aria-hidden="true" />
+    </a>
+    <a href="ajustes/objetivos" class="list-row">
+        <MudIcon Icon="@Icons.Material.Rounded.Savings" Color="Color.Primary" aria-hidden="true" />
+        <span class="flex-grow-1">
+            <MudText Typo="Typo.subtitle1">Objetivos de ahorro</MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">Vacaciones, coche, colchón para imprevistos…</MudText>
+        </span>
+        <MudIcon Icon="@Icons.Material.Rounded.ChevronRight" Class="mud-text-secondary" aria-hidden="true" />
+    </a>
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-4" Elevation="0" Outlined="true">
+    <MudText Typo="Typo.subtitle1" HtmlTag="h2" Class="mb-1">Seguridad</MudText>
+    <MudSwitch T="bool" Value="_pinEnabled" ValueChanged="TogglePinAsync" Color="Color.Primary" Label="Bloquear con PIN" />
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+        Se pide al abrir la app y al volver a ella tras un minuto. Evita miradas, pero no cifra los datos.
+    </MudText>
+    @if (_pinEnabled)
+    {
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Class="mt-2" StartIcon="@Icons.Material.Rounded.Password"
+                   OnClick="ChangePinAsync">
+            Cambiar PIN
+        </MudButton>
+    }
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-4" Elevation="0" Outlined="true">
+    <MudText Typo="Typo.subtitle1" HtmlTag="h2" Class="mb-1">Avisos</MudText>
+    <MudSwitch T="bool" Value="_remindersEnabled" ValueChanged="ToggleRemindersAsync" Color="Color.Primary"
+               Disabled="@(_permission == "unsupported")" Label="Recordar los cargos recurrentes del día siguiente" />
+    <MudText Typo="Typo.caption" Class="@($"d-block {(_permission is "denied" or "unsupported" ? "mud-warning-text" : "mud-text-secondary")}")">
+        @RemindersHelp
+    </MudText>
+</MudPaper>
+
+<MudPaper Class="pa-4" Elevation="0" Outlined="true">
+    <MudText Typo="Typo.subtitle1" HtmlTag="h2" Class="mb-2">Datos</MudText>
+    <MudText Typo="Typo.body2" Class="mb-2">
+        Tus datos se guardan solo en este dispositivo.
+    </MudText>
+    @if (_persisted is bool persisted)
+    {
+        <MudAlert Severity="@(persisted ? Severity.Success : Severity.Warning)" Dense="true" Variant="Variant.Text">
+            @(persisted
+                ? "Almacenamiento persistente activado: el navegador no borrará tus datos por falta de espacio."
+                : "El navegador podría borrar los datos si no usas la app en un tiempo. Haz copias de seguridad.")
+        </MudAlert>
+    }
+
+    <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-4 mb-1">Copia de seguridad</MudText>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+        Guarda un archivo con todos tus datos y restáuralo aquí o en otro dispositivo. El tema no se incluye.
+    </MudText>
+    <div class="d-flex flex-column gap-2">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Disabled="_busy is not null"
+                   StartIcon="@Icons.Material.Rounded.Download" OnClick="ExportBackupAsync">
+            @(_busy == Busy.Export ? "Exportando…" : "Exportar copia")
+        </MudButton>
+        <MudFileUpload T="IBrowserFile" @ref="_upload" Accept=".json,application/json" FilesChanged="ImportBackupAsync"
+                       Disabled="_busy is not null">
+            <CustomContent>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" Disabled="_busy is not null"
+                           StartIcon="@Icons.Material.Rounded.Upload" OnClick="@context.OpenFilePickerAsync">
+                    @(_busy == Busy.Import ? "Importando…" : "Importar copia")
+                </MudButton>
+            </CustomContent>
+        </MudFileUpload>
+    </div>
+
+    <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-4 mb-1" id="csv-range-label">Hoja de cálculo</MudText>
+    <SegmentedChoice TValue="CsvRange" Options="CsvRangeOptions" @bind-Value="_csvRange" LabelledBy="csv-range-label" Class="mb-3" />
+    @if (_csvRange == CsvRange.Dates)
+    {
+        <div class="filter-amounts mb-3">
+            <MudDatePicker @bind-Date="_csvFrom" Label="Desde" Variant="Variant.Outlined" PickerVariant="PickerVariant.Dialog"
+                           DateFormat="dd/MM/yyyy" Editable="false" MaxDate="_csvTo" />
+            <MudDatePicker @bind-Date="_csvTo" Label="Hasta" Variant="Variant.Outlined" PickerVariant="PickerVariant.Dialog"
+                           DateFormat="dd/MM/yyyy" Editable="false" MinDate="_csvFrom" />
+        </div>
+    }
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" FullWidth="true" Disabled="_busy is not null || CsvBounds is null"
+               StartIcon="@Icons.Material.Rounded.TableView" OnClick="ExportCsvAsync">
+        @(_busy == Busy.Csv ? "Exportando…" : "Exportar CSV")
+    </MudButton>
+    @if (_busy is not null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+    }
+</MudPaper>
+
+@code {
+    /// <summary>Tamaño máximo aceptado para una copia (las reales ocupan unos pocos cientos de KB).</summary>
+    private const long MaxBackupBytes = 20 * 1024 * 1024;
+
+    private enum Busy { Export, Import, Csv }
+
+    private static readonly IReadOnlyList<(ThemeMode Value, string Text)> ThemeOptions =
+        [(ThemeMode.System, "Sistema"), (ThemeMode.Light, "Claro"), (ThemeMode.Dark, "Oscuro")];
+
+    private bool? _persisted;
+    private Busy? _busy;
+    /// <summary>Qué gastos van al CSV.</summary>
+    private enum CsvRange { Month, Year, All, Dates }
+
+    private IReadOnlyList<(CsvRange Value, string Text)> CsvRangeOptions =>
+        [(CsvRange.Month, Format.MonthOnly(State.Month)), (CsvRange.Year, State.Month.Year.ToString()),
+         (CsvRange.All, "Todo"), (CsvRange.Dates, "Fechas")];
+
+    private CsvRange _csvRange = CsvRange.All;
+    private DateTime? _csvFrom;
+    private DateTime? _csvTo;
+
+    /// <summary>
+    /// Intervalo del CSV: (null, null) es todo; null si las fechas elegidas no son válidas.
+    /// </summary>
+    private (DateOnly? From, DateOnly? To)? CsvBounds => _csvRange switch
+    {
+        CsvRange.Month => (State.Month.FirstDay, State.Month.LastDay),
+        CsvRange.Year => (new DateOnly(State.Month.Year, 1, 1), new DateOnly(State.Month.Year, 12, 31)),
+        CsvRange.Dates when _csvFrom is { } from && _csvTo is { } to && from <= to =>
+            (DateOnly.FromDateTime(from), DateOnly.FromDateTime(to)),
+        CsvRange.Dates => null,
+        _ => (null, null),
+    };
+    private MudFileUpload<IBrowserFile>? _upload;
+
+    private async Task ExportBackupAsync()
+    {
+        _busy = Busy.Export;
+        try
+        {
+            var json = await Backup.ExportAsync(Time.GetLocalNow());
+            await Files.DownloadTextAsync(BackupService.FileName(State.Today), json, "application/json");
+            Snackbar.Add("Copia exportada. Guárdala fuera del dispositivo (Archivos, nube o correo).", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo exportar la copia de seguridad.");
+            Snackbar.Add("No se pudo exportar la copia.", Severity.Error);
+        }
+        finally
+        {
+            _busy = null;
+        }
+    }
+
+    private async Task ImportBackupAsync(IBrowserFile? file)
+    {
+        if (file is null)
+            return;
+
+        _busy = Busy.Import;
+        try
+        {
+            if (file.Size > MaxBackupBytes)
+            {
+                Snackbar.Add("El archivo es demasiado grande para ser una copia de Numa.", Severity.Error);
+                return;
+            }
+
+            string json;
+            await using (var stream = file.OpenReadStream(MaxBackupBytes))
+            using (var reader = new StreamReader(stream))
+                json = await reader.ReadToEndAsync();
+
+            var result = BackupService.Parse(json);
+            if (!result.IsValid)
+            {
+                Snackbar.Add(result.Error!, Severity.Error);
+                return;
+            }
+
+            var incoming = result.Summary!;
+            var current = await Backup.GetCurrentSummaryAsync();
+            var confirmed = await Dialogs.ShowMessageBoxAsync(
+                "Importar copia",
+                (MarkupString)$"""
+                    <p>Copia del {Format.Timestamp(incoming.ExportedAt)} con <b>{Count(incoming.Expenses, "gasto", "gastos")}</b>,
+                    {Count(incoming.Categories, "categoría", "categorías")}, {Count(incoming.RecurringExpenses, "gasto recurrente", "gastos recurrentes")}
+                    y {Count(incoming.MonthlyBudgets + incoming.CategoryBudgets, "presupuesto", "presupuestos")}.</p>
+                    <p class="mt-2">Se <b>borrarán todos los datos actuales</b> de este dispositivo ({Count(current.Expenses, "gasto", "gastos")}
+                    y {Count(current.Categories, "categoría", "categorías")}, con sus presupuestos y recurrentes) y se sustituirán
+                    por los de la copia. No se puede deshacer.</p>
+                    """,
+                yesText: "Reemplazar", cancelText: "Cancelar");
+            if (confirmed != true)
+                return;
+
+            await Backup.ImportAsync(result.Data!);
+            State.LastCategoryId = null;
+            State.NotifyDataChanged();
+            Snackbar.Add($"Copia importada: {Count(incoming.Expenses, "gasto", "gastos")} y {Count(incoming.Categories, "categoría", "categorías")}.",
+                Severity.Success);
+        }
+        catch (IOException)
+        {
+            Snackbar.Add("No se pudo leer el archivo.", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo importar la copia de seguridad.");
+            Snackbar.Add("No se pudo importar la copia. Revisa tus datos y vuelve a intentarlo.", Severity.Error);
+        }
+        finally
+        {
+            _busy = null;
+            // Permite volver a elegir el mismo archivo.
+            if (_upload is not null)
+                await _upload.ClearAsync();
+        }
+    }
+
+    private async Task ExportCsvAsync()
+    {
+        _busy = Busy.Csv;
+        try
+        {
+            if (CsvBounds is not { } bounds)
+                return;
+            var (from, to) = bounds;
+            var csv = await Backup.ExportCsvAsync(from, to);
+            var fileName = (_csvRange, from, to) switch
+            {
+                (CsvRange.Month, _, _) => CsvExporter.FileName(State.Today, State.Month),
+                (_, { } f, { } t) => CsvExporter.FileName(f, t),
+                _ => CsvExporter.FileName(State.Today),
+            };
+            await Files.DownloadTextAsync(fileName, csv, "text/csv;charset=utf-8");
+            Snackbar.Add("CSV exportado.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo exportar el CSV.");
+            Snackbar.Add("No se pudo exportar el CSV.", Severity.Error);
+        }
+        finally
+        {
+            _busy = null;
+        }
+    }
+
+    private static string Count(int count, string singular, string plural) => $"{count} {(count == 1 ? singular : plural)}";
+
+    private bool _pinEnabled;
+    private bool _remindersEnabled;
+
+    /// <summary>Permiso de notificaciones del navegador: "unsupported", "default", "granted" o "denied".</summary>
+    private string? _permission;
+
+    /// <summary>Si el navegador avisa también con la app cerrada (Periodic Background Sync).</summary>
+    private bool _background;
+
+    private string RemindersHelp => _permission switch
+    {
+        "unsupported" => "Este navegador no admite notificaciones. En iPhone, instala Numa en la pantalla de inicio (Compartir → Añadir a pantalla de inicio) y ábrela desde ahí.",
+        "denied" => "Las notificaciones están bloqueadas para Numa. Permítelas en los ajustes del navegador o del sistema.",
+        _ when _remindersEnabled && _background => "Te avisaremos la víspera, también con la app cerrada (si el sistema lo permite).",
+        _ when _remindersEnabled => "Te avisaremos la víspera al abrir la app. Con la app cerrada este navegador no puede avisar.",
+        _ => "Una notificación la víspera con lo que se va a cobrar. Con la app cerrada solo funciona en Android con la app instalada.",
+    };
+
+    private async Task TogglePinAsync(bool enable)
+    {
+        if (enable)
+        {
+            _pinEnabled = await Dialogs.ShowPinDialogAsync();
+            return;
+        }
+
+        var confirmed = await Dialogs.ShowMessageBoxAsync("Quitar PIN", "La app se abrirá sin pedir PIN.",
+            yesText: "Quitar", cancelText: "Cancelar");
+        if (confirmed != true)
+            return;
+        try
+        {
+            await Pin.DisableAsync();
+            _pinEnabled = false;
+            Snackbar.Add("PIN desactivado", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo quitar el PIN.");
+            Snackbar.Add("No se pudo quitar el PIN.", Severity.Error);
+        }
+    }
+
+    private async Task ChangePinAsync()
+    {
+        await Dialogs.ShowPinDialogAsync();
+        _pinEnabled = await Pin.GetLengthAsync() is not null;
+    }
+
+    private async Task ToggleRemindersAsync(bool enable)
+    {
+        try
+        {
+            if (enable && _permission != "granted")
+            {
+                _permission = await Platform.RequestNotificationPermissionAsync();
+                if (_permission != "granted")
+                    return;
+            }
+
+            await Reminders.SetEnabledAsync(enable);
+            _remindersEnabled = enable;
+            _background = await Platform.SetBackgroundRemindersAsync(enable);
+            if (enable)
+                Snackbar.Add("Recordatorios activados", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cambiar los recordatorios.");
+            Snackbar.Add("No se pudieron cambiar los recordatorios.", Severity.Error);
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _pinEnabled = await Pin.GetLengthAsync() is not null;
+            _permission = await Platform.GetNotificationPermissionAsync();
+            // Si el permiso se retiró desde el navegador, el interruptor se muestra apagado.
+            _remindersEnabled = await Reminders.IsEnabledAsync() && _permission == "granted";
+            if (_remindersEnabled)
+                _background = await Platform.SetBackgroundRemindersAsync(true);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudieron leer los ajustes de seguridad y avisos.");
+        }
+        // Se pinta ya: pedir almacenamiento persistente puede tardar unos segundos.
+        StateHasChanged();
+
+        try
+        {
+            _persisted = await Db.InvokeAsync<bool>("requestPersistence");
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo consultar el almacenamiento persistente.");
+            _persisted = false;
+        }
+    }
+}

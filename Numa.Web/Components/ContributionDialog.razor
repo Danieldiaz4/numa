@@ -1,0 +1,61 @@
+@inject SavingsGoalService Goals
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject ILogger<ContributionDialog> Logger
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+            Llevas @Format.Money(Goal.SavedAmount) de @Format.Money(Goal.TargetAmount).
+        </MudText>
+        <SegmentedChoice TValue="bool" Options="Modes" @bind-Value="_withdraw" Label="Tipo de movimiento" Class="mb-3" />
+        <AmountField @bind-Value="_amount" AutoFocus="true" OnEnter="SaveAsync"
+                     HelperText="@(_withdraw ? "Se resta de lo ahorrado (sin bajar de 0)." : null)" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="!(_amount > 0) || _saving" OnClick="SaveAsync">
+            @(_withdraw ? "Retirar" : "Añadir")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter, EditorRequired] public SavingsGoal Goal { get; set; } = default!;
+
+    private static readonly IReadOnlyList<(bool Value, string Text)> Modes = [(false, "Añadir"), (true, "Retirar")];
+
+    private bool _withdraw;
+    private decimal? _amount;
+    private bool _saving;
+
+    private async Task SaveAsync()
+    {
+        if (!(_amount > 0) || _saving)
+            return;
+
+        _saving = true;
+        var wasReached = Goal.SavedAmount >= Goal.TargetAmount;
+        SavingsGoal updated;
+        try
+        {
+            updated = await Goals.ContributeAsync(Goal.Id, _withdraw ? -_amount.Value : _amount.Value);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo actualizar el objetivo {Id}.", Goal.Id);
+            Snackbar.Add(ex is ArgumentException ? "Revisa el importe." : "No se pudo guardar. Vuelve a intentarlo.", Severity.Error);
+            _saving = false;
+            return;
+        }
+
+        State.NotifyDataChanged();
+        if (!wasReached && updated.SavedAmount >= updated.TargetAmount)
+            Snackbar.Add($"¡Has alcanzado «{updated.Name}»!", Severity.Success);
+        else
+            Snackbar.Add($"{updated.Name}: {Format.Money(updated.SavedAmount)} de {Format.Money(updated.TargetAmount)}", Severity.Success);
+        MudDialog.Close(DialogResult.Ok(updated));
+    }
+}

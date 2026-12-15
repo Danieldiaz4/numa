@@ -1,0 +1,216 @@
+@inject CategoryService Categories
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject ILogger<CategoryDialog> Logger
+
+<MudDialog>
+    <DialogContent>
+        @if (_deleting)
+        {
+            <MudText Typo="Typo.body1" Class="mb-3">
+                «@Category!.Name» tiene @_usages @(_usages == 1 ? "gasto" : "gastos").
+                Elige a qué categoría moverlos antes de eliminarla.
+            </MudText>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary" id="move-category-label">Mover gastos a</MudText>
+            <CategoryPicker Categories="_others" @bind-Value="_moveTo" LabelledBy="move-category-label" Class="mb-2" />
+        }
+        else
+        {
+            <div class="d-flex align-center gap-3 mb-4">
+                <span class="category-avatar category-avatar-large" style="--category-color: @_color" aria-hidden="true">
+                    <MudIcon Icon="@CategoryIcons.Get(_icon)" />
+                </span>
+                <MudTextField T="string" Value="_name" ValueChanged="OnNameChanged" Label="Nombre" Variant="Variant.Outlined" Immediate="true"
+                              MaxLength="CategoryService.MaxNameLength" AutoFocus="@(Category is null)"
+                              Error="_nameError is not null" ErrorText="@_nameError" OnKeyDown="OnKeyDownAsync"
+                              Class="flex-grow-1" />
+            </div>
+
+            <MudText Typo="Typo.caption" Class="mud-text-secondary" id="category-color-label">Color</MudText>
+            <ChoiceGroup TItem="(string Hex, string Name)" Items="CategoryColors.Palette" LabelledBy="category-color-label"
+                         IsSelected="c => string.Equals(c.Hex, _color, StringComparison.OrdinalIgnoreCase)"
+                         OnSelect="c => _color = c.Hex" Class="swatch-grid mb-4" ItemClass="swatch"
+                         ItemLabel="c => c.Name" ItemStyle="@(c => $"background-color: {c.Hex}")">
+                @if (string.Equals(context.Hex, _color, StringComparison.OrdinalIgnoreCase))
+                {
+                    <MudIcon Icon="@Icons.Material.Rounded.Check" Size="Size.Small" aria-hidden="true" />
+                }
+            </ChoiceGroup>
+
+            <MudText Typo="Typo.caption" Class="mud-text-secondary" id="category-icon-label">Icono</MudText>
+            <ChoiceGroup TItem="CategoryIcons.Entry" Items="CategoryIcons.Ordered" LabelledBy="category-icon-label"
+                         IsSelected="e => e.Key == _icon" OnSelect="e => _icon = e.Key" Class="icon-grid"
+                         Style="@($"--category-color: {_color}")" ItemClass="icon-option"
+                         ItemLabel="e => e.Label" ItemTitle="e => e.Label">
+                <MudIcon Icon="@context.Icon" aria-hidden="true" />
+            </ChoiceGroup>
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_deleting)
+        {
+            <MudButton OnClick="() => _deleting = false" Disabled="_saving">Volver</MudButton>
+            <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="_moveTo is null || _saving" OnClick="MoveAndDeleteAsync">
+                Mover y eliminar
+            </MudButton>
+        }
+        else
+        {
+            @if (Category is not null)
+            {
+                <MudButton Color="Color.Error" StartIcon="@Icons.Material.Rounded.Delete" OnClick="DeleteAsync"
+                           Disabled="_saving" Class="mr-auto">
+                    Eliminar
+                </MudButton>
+            }
+            <MudButton OnClick="() => MudDialog.Cancel()">Cancelar</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="!IsValid || _saving" OnClick="SaveAsync">
+                Guardar
+            </MudButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>Categoría a editar, o null para crear una. No se modifica hasta guardar.</summary>
+    [Parameter] public Category? Category { get; set; }
+
+    private string? _name;
+    private string _icon = "more_horiz";
+    private string _color = CategoryColors.Palette[0].Hex;
+    private string? _nameError;
+    private bool _saving;
+
+    private bool _deleting;
+    private int _usages;
+    private IReadOnlyList<Category> _others = [];
+    private Guid? _moveTo;
+
+    private bool IsValid => !string.IsNullOrWhiteSpace(_name);
+
+    protected override void OnInitialized()
+    {
+        if (Category is { } c)
+        {
+            _name = c.Name;
+            _icon = c.Icon;
+            _color = c.Color;
+        }
+        else
+        {
+            // Para una categoría nueva se propone un color al azar, así no salen todas iguales.
+            _color = CategoryColors.Palette[Random.Shared.Next(CategoryColors.Palette.Count)].Hex;
+        }
+    }
+
+    private void OnNameChanged(string? name)
+    {
+        _name = name;
+        _nameError = null;
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await SaveAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!IsValid || _saving)
+            return;
+
+        _saving = true;
+        var category = new Category { Id = Category?.Id ?? Guid.NewGuid(), Name = _name!, Icon = _icon, Color = _color };
+        try
+        {
+            await Categories.SaveAsync(category);
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            _nameError = ex.Message;
+            _saving = false;
+            return;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo guardar la categoría.");
+            Snackbar.Add("No se pudo guardar la categoría. Vuelve a intentarlo.", Severity.Error);
+            _saving = false;
+            return;
+        }
+
+        State.NotifyDataChanged();
+        Snackbar.Add(Category is null ? "Categoría creada" : "Categoría actualizada", Severity.Success);
+        MudDialog.Close(DialogResult.Ok(category));
+    }
+
+    private async Task DeleteAsync()
+    {
+        _saving = true;
+        try
+        {
+            _usages = await Categories.CountUsagesAsync(Category!.Id);
+            _others = _usages > 0 ? (await Categories.GetAllAsync()).Where(c => c.Id != Category.Id).ToList() : [];
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo comprobar el uso de la categoría {Id}.", Category!.Id);
+            Snackbar.Add("No se pudo eliminar la categoría. Vuelve a intentarlo.", Severity.Error);
+            return;
+        }
+        finally
+        {
+            _saving = false;
+        }
+
+        if (_usages > 0)
+        {
+            if (_others.Count == 0)
+            {
+                Snackbar.Add("Es tu única categoría y tiene gastos: crea otra antes de eliminarla.", Severity.Warning);
+                return;
+            }
+            _moveTo = null;
+            _deleting = true;
+            return;
+        }
+
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Eliminar categoría", $"«{Category.Name}» se borrará junto con sus límites de gasto.",
+            yesText: "Eliminar", cancelText: "Cancelar");
+        if (confirmed == true)
+            await DeleteAndCloseAsync(null);
+    }
+
+    private Task MoveAndDeleteAsync() => _moveTo is null ? Task.CompletedTask : DeleteAndCloseAsync(_moveTo);
+
+    private async Task DeleteAndCloseAsync(Guid? moveTo)
+    {
+        _saving = true;
+        try
+        {
+            await Categories.DeleteAsync(Category!.Id, moveTo);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo eliminar la categoría {Id}.", Category!.Id);
+            Snackbar.Add("No se pudo eliminar la categoría. Vuelve a intentarlo.", Severity.Error);
+            _saving = false;
+            // Si falló a medias, los gastos pueden haberse movido ya: que las páginas lo reflejen.
+            State.NotifyDataChanged();
+            return;
+        }
+
+        if (State.LastCategoryId == Category.Id)
+            State.LastCategoryId = moveTo;
+
+        State.NotifyDataChanged();
+        Snackbar.Add(moveTo is null ? "Categoría eliminada" : $"Categoría eliminada y {_usages} {(_usages == 1 ? "gasto movido" : "gastos movidos")}",
+            Severity.Info);
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+}

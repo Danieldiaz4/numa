@@ -1,0 +1,45 @@
+@* Gasto de una categoría frente al periodo anterior (mes o año): subir se marca en rojo y bajar en verde. *@
+<div class="list-row comparison-row" role="listitem" aria-label="@AriaLabel">
+    <CategoryAvatar Category="Item.Category" />
+    <span class="list-row-text">
+        <MudText Typo="Typo.body1" Class="text-truncate">@Name</MudText>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block tabular-nums">
+            @Format.Money(Item.Current) · antes @Format.Money(Item.Previous)
+        </MudText>
+    </span>
+    <span class="comparison-delta">
+        <MudText Typo="Typo.body2" Class="@($"tabular-nums font-weight-medium {DeltaClass}")">
+            @(Item.Difference == 0 ? "=" : Format.SignedMoney(Item.Difference))
+        </MudText>
+        <MudText Typo="Typo.caption" Class="@($"d-block tabular-nums {DeltaClass}")">@RatioText</MudText>
+    </span>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CategoryComparison Item { get; set; } = default!;
+
+    /// <summary>Con qué se compara, para el lector de pantalla: "el mes anterior" o "el año anterior".</summary>
+    [Parameter] public string ComparedWith { get; set; } = "el mes anterior";
+
+    private string Name => Item.Category?.Name ?? "Sin categoría";
+
+    private string DeltaClass => Item.Difference switch
+    {
+        > 0 => "mud-error-text",
+        < 0 => "mud-success-text",
+        _ => "mud-text-secondary",
+    };
+
+    private string RatioText => Item.ChangeRatio switch
+    {
+        null => "nuevo",
+        var ratio => (ratio > 0 ? "+" : "") + ratio.Value.ToString("P0"),
+    };
+
+    private string AriaLabel => Item.Difference switch
+    {
+        0 => $"{Name}: {Format.Money(Item.Current)}, igual que {ComparedWith}",
+        > 0 => $"{Name}: {Format.Money(Item.Current)}, {Format.Money(Item.Difference)} más que {ComparedWith}",
+        _ => $"{Name}: {Format.Money(Item.Current)}, {Format.Money(-Item.Difference)} menos que {ComparedWith}",
+    };
+}

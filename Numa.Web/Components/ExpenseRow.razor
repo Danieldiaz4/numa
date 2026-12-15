@@ -1,0 +1,40 @@
+@inject IDialogService Dialogs
+
+<button type="button" class="expense-row" @onclick="EditAsync"
+        aria-label="@($"{Category?.Name ?? "Sin categoría"}, {Format.Money(Expense.Amount)}{(IsRecurring ? ", recurrente" : "")}{(Subtitle is null ? "" : $", {Subtitle}")}. Editar")">
+    <CategoryAvatar Category="Category" />
+    <span class="expense-row-text">
+        <span class="d-flex align-center gap-1">
+            <MudText Typo="Typo.body1" Class="text-truncate">@(Category?.Name ?? "Sin categoría")</MudText>
+            @if (IsRecurring)
+            {
+                <MudIcon Icon="@Icons.Material.Rounded.EventRepeat" Size="Size.Small" Class="mud-text-secondary flex-none"
+                         Style="font-size: 1rem;" Title="Gasto recurrente" aria-hidden="true" />
+            }
+        </span>
+        @if (Subtitle is not null)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary text-truncate d-block">@Subtitle</MudText>
+        }
+    </span>
+    <MudText Typo="Typo.body1" Class="expense-row-amount">@Format.Money(Expense.Amount)</MudText>
+</button>
+
+@code {
+    [Parameter, EditorRequired] public Expense Expense { get; set; } = default!;
+    [Parameter] public Category? Category { get; set; }
+
+    /// <summary>Si se indica, se muestra la fecha junto a la nota.</summary>
+    [Parameter] public DateOnly? Today { get; set; }
+
+    private bool IsRecurring => Expense.RecurringId is not null;
+
+    private string? Subtitle => (Today, Expense.Note) switch
+    {
+        (DateOnly today, null) => Format.Day(Expense.Date, today),
+        (DateOnly today, var note) => $"{Format.Day(Expense.Date, today)} · {note}",
+        (null, var note) => note,
+    };
+
+    private Task EditAsync() => Dialogs.ShowExpenseDialogAsync(Expense);
+}

@@ -1,0 +1,208 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject ThemeService ThemeService
+@inject IDialogService Dialogs
+@inject RecurringExpenseService Recurring
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject PinLockService Pin
+@inject ReminderService Reminders
+@inject CategoryService CategoryService
+@inject BrowserPlatform Platform
+@inject TimeProvider Time
+@inject ILogger<MainLayout> Logger
+
+<MudThemeProvider @ref="_themeProvider" Theme="NumaTheme.Theme" IsDarkMode="ThemeService.IsDarkMode" />
+<MudPopoverProvider />
+<MudDialogProvider />
+<MudSnackbarProvider />
+
+@* Variables que cambian con el modo (tintes de categoría, tarjeta principal...); MudBlazor solo expone su paleta. *@
+@if (ThemeService.IsDarkMode)
+{
+    <style>:root { color-scheme: dark; --numa-tint: 22%; --numa-tint-fg: #fff 45%; --numa-hero-bg: #2B52A0; --numa-title: #EAEEF6; --numa-card-shadow: none; }</style>
+}
+
+@if (_lock == LockState.Locked)
+{
+    <LockScreen PinLength="_pinLength" OnUnlocked="UnlockAsync" />
+}
+
+@* Hasta saber si hay PIN no se pinta nada. Al bloquear al volver, la página sigue debajo (inerte) para no perder lo que había. *@
+@if (_lock != LockState.Checking && _hasBeenUnlocked)
+{
+<div inert="@(_lock == LockState.Locked)">
+<MudLayout>
+    <MudAppBar Elevation="0" Dense="true" Fixed="true" Class="numa-appbar">
+        <span class="numa-brand">
+            <span class="numa-brand-mark" aria-hidden="true">N</span>
+            <span>Numa</span>
+        </span>
+        <MudSpacer />
+        <MudIconButton Icon="@(ThemeService.IsDarkMode ? Icons.Material.Rounded.LightMode : Icons.Material.Rounded.DarkMode)"
+                       Color="Color.Inherit"
+                       aria-label="@(ThemeService.IsDarkMode ? "Activar tema claro" : "Activar tema oscuro")"
+                       OnClick="ThemeService.ToggleAsync" />
+    </MudAppBar>
+
+    <MudMainContent Class="numa-main">
+        <MudContainer MaxWidth="MaxWidth.Small" Class="py-4">
+            @Body
+        </MudContainer>
+    </MudMainContent>
+
+    <MudFab Class="numa-fab" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Add"
+            aria-label="Añadir gasto" OnClick="() => Dialogs.ShowExpenseDialogAsync()" />
+
+    <BottomNav />
+</MudLayout>
+</div>
+}
+
+@code {
+    /// <summary>Tiempo en segundo plano a partir del cual se vuelve a pedir el PIN.</summary>
+    private static readonly TimeSpan RelockAfter = TimeSpan.FromMinutes(1);
+
+    private enum LockState { Checking, Locked, Unlocked }
+
+    private MudThemeProvider _themeProvider = default!;
+    private LockState _lock = LockState.Checking;
+    private bool _hasBeenUnlocked;
+    private int _pinLength;
+    private DateTimeOffset? _hiddenAt;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ThemeService.Changed += OnThemeChanged;
+        Platform.VisibilityChanged += OnVisibilityChangedAsync;
+
+        if (await GetPinLengthAsync() is int length)
+        {
+            _pinLength = length;
+            _lock = LockState.Locked;
+            return;
+        }
+        await UnlockAsync();
+    }
+
+    private async Task<int?> GetPinLengthAsync()
+    {
+        try
+        {
+            return await Pin.GetLengthAsync();
+        }
+        catch (Exception ex)
+        {
+            // Sin acceso a los ajustes no se puede saber si hay PIN; se abre para no dejar la app inutilizable.
+            Logger.LogError(ex, "No se pudo comprobar si hay PIN.");
+            return null;
+        }
+    }
+
+    private async Task UnlockAsync()
+    {
+        _lock = LockState.Unlocked;
+        _hasBeenUnlocked = true;
+        StateHasChanged();
+        await OnForegroundAsync();
+    }
+
+    /// <summary>Tareas al abrir la app o volver a ella: recurrentes vencidos (puede haber cambiado el día) y recordatorios.</summary>
+    private async Task OnForegroundAsync()
+    {
+        await GenerateRecurringAsync();
+        await NotifyRemindersAsync();
+    }
+
+    private async Task OnVisibilityChangedAsync(bool visible)
+    {
+        if (!visible)
+        {
+            _hiddenAt = Time.GetUtcNow();
+            return;
+        }
+
+        var hiddenFor = _hiddenAt is { } at ? Time.GetUtcNow() - at : TimeSpan.Zero;
+        _hiddenAt = null;
+        if (_lock != LockState.Unlocked)
+            return;
+
+        if (hiddenFor >= RelockAfter && await GetPinLengthAsync() is int length)
+        {
+            _pinLength = length;
+            _lock = LockState.Locked;
+            await InvokeAsync(StateHasChanged);
+            return;
+        }
+        await InvokeAsync(OnForegroundAsync);
+    }
+
+    /// <summary>Notificación de los recurrentes que se cobran mañana, si está activada y no se ha mandado hoy.</summary>
+    private async Task NotifyRemindersAsync()
+    {
+        try
+        {
+            var due = await Reminders.GetPendingAsync(State.Today);
+            if (due.Count == 0)
+                return;
+
+            var categories = (await CategoryService.GetAllAsync()).ToDictionary(c => c.Id);
+            var (title, body) = ReminderText.ForTomorrow(due, categories);
+            if (await Platform.ShowNotificationAsync(title, body, "numa-reminders"))
+                await Reminders.MarkNotifiedAsync(State.Today);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo mostrar el recordatorio.");
+        }
+    }
+
+    /// <summary>Apunta los gastos recurrentes vencidos al abrir la app y avisa a las páginas si hay alguno nuevo.</summary>
+    private async Task GenerateRecurringAsync()
+    {
+        try
+        {
+            var generated = await Recurring.GenerateDueAsync(State.Today);
+            if (generated == 0)
+                return;
+
+            State.NotifyDataChanged();
+            Snackbar.Add(generated == 1 ? "Se ha apuntado 1 gasto recurrente" : $"Se han apuntado {generated} gastos recurrentes",
+                Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron generar los gastos recurrentes.");
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        await ThemeService.InitializeAsync(await _themeProvider.GetSystemDarkModeAsync());
+        await _themeProvider.WatchSystemDarkModeAsync(isDark =>
+        {
+            ThemeService.SetSystemDarkMode(isDark);
+            return Task.CompletedTask;
+        });
+
+        try
+        {
+            await Platform.WatchVisibilityAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "No se pudo vigilar la visibilidad de la app.");
+        }
+    }
+
+    private void OnThemeChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        ThemeService.Changed -= OnThemeChanged;
+        Platform.VisibilityChanged -= OnVisibilityChangedAsync;
+    }
+}

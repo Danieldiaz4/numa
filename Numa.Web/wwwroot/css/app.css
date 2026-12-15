@@ -1,0 +1,1059 @@
+:root {
+    --numa-bottom-nav-height: 72px;
+    /* Valores del modo claro; MainLayout los sobrescribe en modo oscuro. */
+    --numa-tint: 14%;
+    --numa-tint-fg: #000 18%;
+    --numa-hero-bg: #1D3B70;
+    --numa-hero-accent: #BFD6FF;
+    --numa-title: #1B3260;
+    --numa-card-shadow: 0 1px 3px rgba(22, 34, 64, 0.06), 0 1px 2px rgba(22, 34, 64, 0.04);
+    --numa-card-radius: 20px;
+}
+
+html, body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+/* Títulos en azul tinta, no en el color del texto: son lo que da carácter a la app. */
+h1, h2,
+.mud-dialog .mud-dialog-title {
+    color: var(--numa-title);
+}
+
+h1:focus {
+    outline: none;
+}
+
+/* ---- Layout ---- */
+
+.numa-appbar {
+    padding-top: env(safe-area-inset-top);
+    height: auto !important;
+}
+
+.numa-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 1.0625rem;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+}
+
+.numa-brand-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 9px;
+    background-color: #1D3B70;
+    color: var(--numa-hero-accent);
+    font-size: 0.9375rem;
+    font-weight: 800;
+}
+
+.numa-main {
+    /* El hueco extra evita que el botón flotante tape el último elemento. */
+    padding-bottom: calc(var(--numa-bottom-nav-height) + env(safe-area-inset-bottom) + 88px);
+}
+
+/* Tarjetas: sin borde, con sombra suave y esquinas amplias. En modo oscuro las separa el tono de la superficie. */
+.numa-main .mud-paper-outlined {
+    border-color: transparent;
+    border-radius: var(--numa-card-radius);
+    box-shadow: var(--numa-card-shadow);
+}
+
+.numa-main .mud-alert {
+    border-radius: 16px;
+}
+
+.section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 40px;
+    margin: 12px 4px 6px;
+}
+
+/* ---- Navegación inferior ---- */
+
+.bottom-nav {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: var(--mud-zindex-appbar);
+    display: flex;
+    height: calc(var(--numa-bottom-nav-height) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    background-color: var(--mud-palette-surface);
+    border-top: 1px solid var(--mud-palette-lines-default);
+}
+
+.bottom-nav-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: var(--mud-palette-text-secondary);
+    text-decoration: none;
+    font-size: 0.75rem;
+    font-weight: 500;
+    transition: color 0.15s ease-in-out;
+}
+
+/* Indicador en píldora detrás del icono activo. */
+.bottom-nav-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 30px;
+    border-radius: 15px;
+    transition: background-color 0.2s ease-in-out;
+}
+
+    .bottom-nav-item.active {
+        color: var(--mud-palette-primary);
+        font-weight: 700;
+    }
+
+        .bottom-nav-item.active .bottom-nav-pill {
+            background-color: color-mix(in srgb, var(--mud-palette-primary) 16%, var(--mud-palette-surface));
+        }
+
+    .bottom-nav-item:focus-visible {
+        outline: 2px solid var(--mud-palette-primary);
+        outline-offset: -4px;
+        border-radius: 8px;
+    }
+
+/* ---- Botón flotante ---- */
+
+.numa-fab {
+    position: fixed !important;
+    right: 16px;
+    bottom: calc(var(--numa-bottom-nav-height) + env(safe-area-inset-bottom) + 16px);
+    z-index: var(--mud-zindex-appbar);
+    width: 60px !important;
+    height: 60px !important;
+    border-radius: 20px !important;
+    box-shadow: 0 8px 20px color-mix(in srgb, var(--mud-palette-primary) 35%, transparent) !important;
+}
+
+/* ---- Selector de mes ---- */
+
+/* Título de la página y selector de mes en la misma línea; si no caben, el selector baja. */
+.page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 8px;
+    margin-bottom: 14px;
+}
+
+.month-selector {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+    border-radius: 999px;
+    background-color: var(--mud-palette-surface);
+    box-shadow: var(--numa-card-shadow);
+}
+
+.month-selector-label {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    white-space: nowrap;
+}
+
+.month-selector-today {
+    padding: 0 8px !important;
+    min-height: 0 !important;
+    font-size: 0.75rem !important;
+    text-transform: none !important;
+}
+
+/* ---- Tarjeta principal (presupuesto) ---- */
+
+.numa-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px;
+    border-radius: 24px;
+    background-color: var(--numa-hero-bg);
+    color: #fff;
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--numa-hero-bg) 28%, transparent);
+}
+
+    .numa-hero p {
+        margin: 0;
+    }
+
+    .numa-hero.numa-hero-over {
+        --numa-hero-bg: #9C2A1C;
+        --numa-hero-accent: #FFE1D6;
+    }
+
+.numa-hero-caption {
+    color: var(--numa-hero-accent);
+    font-size: 0.8125rem;
+    opacity: 0.9;
+}
+
+.numa-hero-amount {
+    font-size: 2.5rem;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+.numa-hero-action {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: none;
+    border-radius: 50%;
+    background-color: rgba(255, 255, 255, 0.16);
+    color: #fff;
+    cursor: pointer;
+}
+
+    .numa-hero-action:hover {
+        background-color: rgba(255, 255, 255, 0.26);
+    }
+
+    .numa-hero-action:focus-visible {
+        outline: 2px solid #fff;
+        outline-offset: 2px;
+    }
+
+.numa-hero-track {
+    height: 10px;
+    border-radius: 5px;
+    background-color: rgba(255, 255, 255, 0.22);
+    overflow: hidden;
+}
+
+.numa-hero-bar {
+    height: 100%;
+    border-radius: 5px;
+    background-color: var(--numa-hero-accent);
+    transition: width 0.4s ease-out;
+}
+
+.numa-hero-near .numa-hero-bar {
+    background-color: #FCD34D;
+}
+
+.numa-hero-footer {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---- Indicadores del resumen ---- */
+
+.stat-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.stat-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin-bottom: 6px;
+    border-radius: 10px;
+    --category-color: var(--mud-palette-primary);
+    background-color: color-mix(in srgb, var(--category-color) var(--numa-tint), var(--mud-palette-surface));
+    color: var(--category-color);
+}
+
+.stat-icon-success {
+    --category-color: var(--mud-palette-success);
+}
+
+.stat-icon-error {
+    --category-color: var(--mud-palette-error);
+}
+
+/* ---- Gastos ---- */
+
+/* Fondo tintado con el color de la categoría e icono en ese color (aclarado en modo oscuro). */
+.category-avatar {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+    background-color: color-mix(in srgb, var(--category-color) var(--numa-tint), var(--mud-palette-surface));
+    color: color-mix(in srgb, var(--category-color), var(--numa-tint-fg));
+}
+
+.day-header {
+    display: flex;
+    justify-content: space-between;
+    padding: 4px 6px 6px;
+    color: var(--mud-palette-text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+    .day-header h2 {
+        margin: 0;
+        font-size: inherit;
+        font-weight: inherit;
+    }
+
+.numa-search .mud-input-outlined-border {
+    border-radius: 14px;
+}
+
+.numa-search .mud-input.mud-input-outlined {
+    background-color: var(--mud-palette-surface);
+    border-radius: 14px;
+}
+
+.filter-chips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    margin-inline: -16px;
+    padding: 2px 16px;
+    scrollbar-width: none;
+}
+
+    .filter-chips::-webkit-scrollbar {
+        display: none;
+    }
+
+.filter-chip {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--mud-palette-lines-inputs);
+    border-radius: 999px;
+    background-color: var(--mud-palette-surface);
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+    .filter-chip .category-avatar {
+        width: 22px;
+        height: 22px;
+        margin-left: -8px;
+        border-radius: 50%;
+    }
+
+        .filter-chip .category-avatar .mud-icon-root {
+            font-size: 0.9rem;
+        }
+
+    .filter-chip.selected {
+        border-color: var(--mud-palette-primary);
+        background-color: var(--mud-palette-primary);
+        color: var(--mud-palette-primary-text);
+    }
+
+    .filter-chip:focus-visible {
+        outline: 2px solid var(--mud-palette-primary);
+        outline-offset: 2px;
+    }
+
+/* Sugerencias del diálogo de gasto: la nota se recorta para que quepan varias. */
+.suggestion-chip {
+    max-width: 16rem;
+}
+
+/* Filtros extra de la lista de gastos (forma de pago e importes). */
+.filter-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+    /* Los chips se desplazan hasta el borde del panel (pa-3), no del contenedor de la página. */
+    .filter-panel .filter-chips {
+        margin-inline: -12px;
+        padding-inline: 12px;
+    }
+
+.filter-amounts {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+
+.expense-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px;
+    border: none;
+    border-radius: 14px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+    .expense-row:hover {
+        background-color: var(--mud-palette-action-default-hover);
+    }
+
+    .expense-row:focus-visible {
+        outline: 2px solid var(--mud-palette-primary);
+        outline-offset: -2px;
+    }
+
+.expense-row-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.expense-row-amount {
+    flex: none;
+    font-weight: 600 !important;
+    font-variant-numeric: tabular-nums;
+}
+
+.stat-tile {
+    height: 100%;
+}
+
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---- Filas de lista genéricas (categorías, ajustes, gasto por categoría) ---- */
+
+.list-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px 8px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+    .list-row:hover:not(:disabled) {
+        background-color: var(--mud-palette-action-default-hover);
+    }
+
+    .list-row:disabled {
+        cursor: default;
+    }
+
+    .list-row:focus-visible {
+        outline: 2px solid var(--mud-palette-primary);
+        outline-offset: -2px;
+    }
+
+.list-row-text {
+    flex: 1;
+    min-width: 0;
+}
+
+/* ---- Editor de categoría ---- */
+
+.category-avatar-large {
+    width: 48px;
+    height: 48px;
+}
+
+.swatch-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.swatch {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 1;
+    border: none;
+    border-radius: 50%;
+    color: #fff;
+    cursor: pointer;
+}
+
+    .swatch.selected {
+        box-shadow: 0 0 0 2px var(--mud-palette-surface), 0 0 0 4px var(--mud-palette-text-primary);
+    }
+
+    .swatch:focus-visible {
+        outline: 2px solid var(--mud-palette-primary);
+        outline-offset: 3px;
+    }
+
+.icon-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.icon-option {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 44px;
+    border: 1px solid var(--mud-palette-lines-default);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--mud-palette-text-secondary);
+    cursor: pointer;
+}
+
+    .icon-option.selected {
+        border-color: var(--category-color);
+        background-color: var(--category-color);
+        color: #fff;
+    }
+
+    .icon-option:focus-visible {
+        outline: 2px solid var(--mud-palette-primary);
+        outline-offset: 2px;
+    }
+
+/* ---- Estadísticas ---- */
+
+.category-donut {
+    min-height: 260px;
+}
+
+.donut-legend {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+}
+
+    .donut-legend li {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 4px;
+        border-top: 1px solid var(--mud-palette-lines-default);
+    }
+
+.legend-dot {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+}
+
+.legend-amount {
+    min-width: 6.5rem;
+    text-align: right;
+}
+
+.stats-chart {
+    min-height: 200px;
+}
+
+.comparison-row {
+    cursor: default;
+}
+
+.comparison-delta {
+    flex: none;
+    text-align: right;
+}
+
+/* ---- Selector de categoría ---- */
+
+.category-picker {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.category-option {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 8px 2px;
+    border: 2px solid transparent;
+    border-radius: 16px;
+    background-color: color-mix(in srgb, var(--mud-palette-text-primary) 4%, var(--mud-palette-surface));
+    color: var(--mud-palette-text-primary);
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+    .category-option .category-avatar {
+        width: 36px;
+        height: 36px;
+        border-radius: 12px;
+    }
+
+    .category-option.selected {
+        border-color: var(--category-color);
+        background-color: color-mix(in srgb, var(--category-color) 10%, var(--mud-palette-surface));
+    }
+
+        .category-option.selected .category-avatar {
+            /* Un 20 % más oscuro para que el icono blanco contraste también con los colores claros. */
+            background-color: color-mix(in srgb, var(--category-color) 80%, #000);
+            color: #fff;
+        }
+
+    .category-option:focus-visible {
+        outline: 2px solid var(--mud-palette-primary);
+        outline-offset: 2px;
+    }
+
+.category-option-name {
+    max-width: 100%;
+    padding-inline: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* ---- Selector segmentado (frecuencia, tema) ---- */
+
+.segmented-choice {
+    display: inline-flex;
+    border: 1px solid var(--mud-palette-primary);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.segmented-option {
+    min-height: 36px;
+    padding: 6px 16px;
+    border: none;
+    border-left: 1px solid var(--mud-palette-primary);
+    background: transparent;
+    color: var(--mud-palette-primary);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+    .segmented-option:first-child {
+        border-left: none;
+    }
+
+    .segmented-option.selected {
+        background-color: var(--mud-palette-primary);
+        color: var(--mud-palette-primary-text);
+    }
+
+    .segmented-option:focus-visible {
+        outline: 2px solid var(--mud-palette-text-primary);
+        outline-offset: -4px;
+        border-radius: 999px;
+    }
+
+/* ---- Gastos recurrentes ---- */
+
+/* En pausa solo se atenúa el icono: el texto ya dice "En pausa" y debe conservar su contraste. */
+.recurring-paused .category-avatar {
+    opacity: 0.5;
+}
+
+/* ---- Objetivos táctiles ---- */
+
+/* En pantallas táctiles, los botones pequeños y las opciones llegan a unos 44 px para poder pulsarlos con el dedo. */
+@media (pointer: coarse) {
+    .mud-button-root[class*="-size-small"],
+    .segmented-option,
+    .category-option {
+        min-height: 44px;
+    }
+
+    .mud-icon-button[class*="-size-small"] {
+        min-width: 44px;
+        min-height: 44px;
+    }
+}
+
+/* ---- Pantalla de carga ---- */
+
+.splash {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #EAEFF7;
+    color: #1B3260;
+}
+
+@media (prefers-color-scheme: dark) {
+    .splash {
+        background: #0F1522;
+        color: #EAEEF6;
+    }
+}
+
+.loading-progress {
+    width: 3rem;
+    height: 3rem;
+}
+
+    .loading-progress circle {
+        fill: none;
+        stroke: rgba(91, 134, 214, 0.25);
+        stroke-width: 0.35rem;
+        transform-origin: 50% 50%;
+        transform: rotate(-90deg);
+    }
+
+        .loading-progress circle:last-child {
+            stroke: #5B86D6;
+            stroke-dasharray: calc(3.141 * var(--blazor-load-percentage, 0%) * 0.8), 500%;
+            transition: stroke-dasharray 0.05s ease-in-out;
+        }
+
+.loading-progress-text {
+    font-size: 0.85rem;
+}
+
+    .loading-progress-text:after {
+        content: var(--blazor-load-percentage-text, "Cargando");
+    }
+
+/* ---- Errores ---- */
+
+#blazor-error-ui {
+    color-scheme: light only;
+    background: lightyellow;
+    bottom: 0;
+    box-shadow: 0 -1px 2px rgba(0, 0, 0, 0.2);
+    box-sizing: border-box;
+    display: none;
+    left: 0;
+    padding: 0.6rem 1.25rem calc(0.7rem + env(safe-area-inset-bottom)) 1.25rem;
+    position: fixed;
+    width: 100%;
+    z-index: 2000;
+}
+
+    #blazor-error-ui .dismiss {
+        cursor: pointer;
+        position: absolute;
+        right: 0.75rem;
+        top: 0.5rem;
+    }
+
+.blazor-error-boundary {
+    background: #b32121;
+    padding: 1rem;
+    color: white;
+}
+
+    .blazor-error-boundary::after {
+        content: "Ha ocurrido un error.";
+    }
+
+/* ---- Diálogos ---- */
+
+.mud-dialog {
+    /* Ancla el botón de cerrar a la hoja y no a la pantalla. */
+    position: relative;
+    border-radius: 24px !important;
+}
+
+    .mud-dialog .mud-button-close {
+        position: absolute;
+        top: 12px !important;
+        right: 16px !important;
+        width: 44px;
+        height: 44px;
+        background-color: color-mix(in srgb, var(--mud-palette-text-primary) 6%, var(--mud-palette-surface));
+    }
+
+    .mud-dialog .mud-dialog-title {
+        font-weight: 700;
+    }
+
+/* Importe grande en el alta de gastos: es el dato principal del formulario. */
+.amount-field-large .mud-input {
+    justify-content: center;
+    align-items: baseline;
+}
+
+.amount-field-large input {
+    flex: none;
+    width: 60% !important;
+    height: auto !important;
+    padding: 0 !important;
+    text-align: right;
+    font-size: 3rem !important;
+    line-height: 1.2 !important;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+}
+
+/* El campo se ajusta a lo escrito para que el importe y el símbolo queden centrados juntos. */
+@supports (field-sizing: content) {
+    .amount-field-large input {
+        field-sizing: content;
+        width: auto !important;
+        min-width: 1ch;
+        max-width: calc(100% - 2.5rem);
+    }
+}
+
+.amount-field-large .mud-input-adornment {
+    height: auto;
+    max-height: none;
+}
+
+.amount-field-large .mud-input-adornment-text {
+    font-size: 2rem;
+    font-weight: 700;
+}
+
+.amount-field-large .mud-input-helper-text {
+    justify-content: center;
+    text-align: center;
+}
+
+/* Alta de gasto: Hoy, Ayer y la fecha en una línea; forma de pago y Guardar al pie. */
+.expense-date {
+    display: flex;
+    gap: 8px;
+}
+
+    .expense-date .filter-chip {
+        min-height: 40px;
+    }
+
+    .expense-date > :last-child {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .expense-date .mud-input-outlined-border {
+        border-radius: 999px;
+    }
+
+.expense-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 0 16px 8px;
+}
+
+    .expense-actions > :first-child {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .expense-actions > .mud-button-root {
+        flex: 1.4;
+        min-height: 48px;
+        font-size: 1rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+/* En móvil los diálogos se abren como hoja inferior, al alcance del pulgar. */
+@media (max-width: 599.98px) {
+    .mud-dialog-container {
+        align-items: flex-end !important;
+    }
+
+    .mud-dialog {
+        width: 100% !important;
+        max-width: none !important;
+        max-height: calc(100% - 40px) !important;
+        margin: 0 !important;
+        padding-bottom: env(safe-area-inset-bottom);
+        border-radius: 28px 28px 0 0 !important;
+        animation: numa-sheet-in 0.22s ease-out;
+    }
+
+        .mud-dialog .mud-button-close {
+            top: 22px !important;
+        }
+
+        /* Tirador decorativo de la hoja. */
+        .mud-dialog::before {
+            content: "";
+            flex: none;
+            align-self: center;
+            width: 40px;
+            height: 5px;
+            margin-top: 10px;
+            border-radius: 3px;
+            background-color: var(--mud-palette-lines-inputs);
+        }
+}
+
+@keyframes numa-sheet-in {
+    from {
+        transform: translateY(24px);
+        opacity: 0;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mud-dialog {
+        animation: none;
+    }
+
+    .numa-hero-bar {
+        transition: none;
+    }
+}
+
+/* ---- Objetivos de ahorro ---- */
+.goal-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+    .goal-row > .list-row {
+        min-width: 0;
+    }
+
+.goal-amount {
+    white-space: nowrap;
+}
+
+/* ---- Bloqueo con PIN ---- */
+.lock-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 3000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+    background-color: var(--mud-palette-background);
+    color: var(--mud-palette-text-primary);
+    outline: none;
+}
+
+.lock-dots {
+    display: flex;
+    gap: 14px;
+    min-height: 16px;
+}
+
+    .lock-dots span {
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        border: 2px solid var(--mud-palette-primary);
+    }
+
+        .lock-dots span.filled {
+            background-color: var(--mud-palette-primary);
+        }
+
+.lock-dots.shake {
+    animation: lock-shake 0.35s;
+}
+
+@keyframes lock-shake {
+    25% { transform: translateX(-8px); }
+    50% { transform: translateX(8px); }
+    75% { transform: translateX(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .lock-dots.shake {
+        animation: none;
+    }
+}
+
+.lock-keypad {
+    display: grid;
+    grid-template-columns: repeat(3, 72px);
+    gap: 14px;
+}
+
+    .lock-keypad button {
+        width: 72px;
+        height: 72px;
+        border: none;
+        border-radius: 50%;
+        background-color: var(--mud-palette-surface);
+        color: var(--mud-palette-text-primary);
+        font: inherit;
+        font-size: 1.6rem;
+        font-weight: 500;
+        cursor: pointer;
+        box-shadow: var(--numa-card-shadow, none);
+    }
+
+        .lock-keypad button:active:not(:disabled) {
+            background-color: var(--mud-palette-action-default-hover);
+        }
+
+        .lock-keypad button:focus-visible {
+            outline: 2px solid var(--mud-palette-primary);
+            outline-offset: 2px;
+        }
+
+        .lock-keypad button:disabled {
+            opacity: 0.4;
+            cursor: default;
+        }
+
+        .lock-keypad button.lock-key-icon {
+            background-color: transparent;
+            box-shadow: none;
+        }

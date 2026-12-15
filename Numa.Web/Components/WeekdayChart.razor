@@ -1,0 +1,45 @@
+@using System.Globalization
+@using ApexCharts
+@using Format = Numa.Web.Formatting.Format
+@inherits ThemedChart<WeekdayAverage>
+
+@* Gasto medio por día de la semana, de lunes a domingo. *@
+<div class="stats-chart" role="img" aria-label="@AriaLabel">
+    <ApexChart @key="Version" TItem="WeekdayAverage" Options="Options" Height="@ChartHeight">
+        <ApexPointSeries TItem="WeekdayAverage" Items="Items" Name="Media" SeriesType="SeriesType.Bar"
+                         XValue="w => ShortName(w.DayOfWeek)" YValue="w => w.Average" Color="@PrimaryColor"
+                         PointColor="BarColor" />
+    </ApexChart>
+</div>
+
+@code {
+    private decimal Max => Items.Count > 0 ? Items.Max(w => w.Average) : 0;
+
+    private string PrimaryColor => IsDarkMode ? "#9DBDF5" : "#2453A6";
+    private string MutedColor => IsDarkMode ? "#5672A6" : "#A9BFE3";
+
+    // El día en que más se gasta se resalta.
+    private string BarColor(WeekdayAverage day) => Max > 0 && day.Average == Max ? PrimaryColor : MutedColor;
+
+    private static string ShortName(DayOfWeek day)
+    {
+        var name = CultureInfo.CurrentCulture.DateTimeFormat.GetAbbreviatedDayName(day).TrimEnd('.');
+        return name.Length == 0 ? name : char.ToUpper(name[0], CultureInfo.CurrentCulture) + name[1..];
+    }
+
+    private string AriaLabel =>
+        "Gasto medio por día de la semana: "
+        + string.Join(", ", Items.Select(w => $"{CultureInfo.CurrentCulture.DateTimeFormat.GetDayName(w.DayOfWeek)} {Format.Money(w.Average)}"));
+
+    protected override ApexChartOptions<WeekdayAverage> BuildOptions()
+    {
+        var options = BaseOptions();
+        options.Legend = new Legend { Show = false };
+        options.PlotOptions = new PlotOptions
+        {
+            Bar = new PlotOptionsBar { BorderRadius = 4, ColumnWidth = "55%" },
+        };
+        options.Yaxis = [new YAxis { Min = 0, ForceNiceScale = true, Labels = new YAxisLabels { Formatter = CompactEuroFormatter } }];
+        return options;
+    }
+}

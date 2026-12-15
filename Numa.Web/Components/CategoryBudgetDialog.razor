@@ -1,0 +1,118 @@
+@inject CategoryBudgetService CategoryBudgets
+@inject CategoryService CategoryService
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject ILogger<CategoryBudgetDialog> Logger
+
+<MudDialog>
+    <DialogContent>
+        @if (Category is { } category)
+        {
+            <div class="d-flex align-center gap-3 mb-3">
+                <CategoryAvatar Category="category" />
+                <MudText Typo="Typo.subtitle1">@category.Name</MudText>
+            </div>
+        }
+        else
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary" id="budget-category-label">Categoría</MudText>
+            @if (_choices is null)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-3" />
+            }
+            else if (_choices.Count == 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="my-2">Todas las categorías tienen ya un límite.</MudAlert>
+            }
+            else
+            {
+                <CategoryPicker Categories="_choices" @bind-Value="_categoryId" LabelledBy="budget-category-label" Class="mb-4" />
+            }
+        }
+
+        <AmountField @bind-Value="_amount" Label="Límite mensual" AutoFocus="@(Category is not null)" OnEnter="SaveAsync" />
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-1">
+            Desde @Format.MonthName(Month).ToLowerInvariant(); se mantiene en los meses siguientes. Te avisaremos al llegar al 80 % y al 100 %.
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        @if (Current is not null)
+        {
+            <MudButton Color="Color.Error" OnClick="RemoveAsync" Disabled="_saving" Class="mr-auto">Quitar límite</MudButton>
+        }
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="!IsValid || _saving" OnClick="SaveAsync">
+            Guardar
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public YearMonth Month { get; set; }
+
+    /// <summary>Categoría cuyo límite se edita, o null para elegirla entre las que no tienen.</summary>
+    [Parameter] public Category? Category { get; set; }
+
+    [Parameter] public decimal? Current { get; set; }
+
+    private IReadOnlyList<Category>? _choices;
+    private Guid? _categoryId;
+    private decimal? _amount;
+    private bool _saving;
+
+    private bool IsValid => _amount > 0 && _categoryId is not null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _amount = Current;
+        _categoryId = Category?.Id;
+
+        if (Category is null)
+        {
+            try
+            {
+                var limits = await CategoryBudgets.GetEffectiveAsync(Month);
+                _choices = (await CategoryService.GetAllAsync()).Where(c => !limits.ContainsKey(c.Id)).ToList();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogError(ex, "No se pudieron cargar las categorías.");
+                Snackbar.Add("No se pudieron cargar las categorías.", Severity.Error);
+                _choices = [];
+            }
+            _categoryId = _choices.FirstOrDefault()?.Id;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!IsValid || _saving)
+            return;
+
+        await SetAsync(_amount, "Límite guardado");
+    }
+
+    private Task RemoveAsync() => SetAsync(null, "Límite quitado");
+
+    private async Task SetAsync(decimal? amount, string message)
+    {
+        _saving = true;
+        try
+        {
+            await CategoryBudgets.SetAsync(Month, _categoryId!.Value, amount);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo guardar el límite de la categoría {Id}.", _categoryId);
+            Snackbar.Add(ex is ArgumentException ? "Revisa el importe." : "No se pudo guardar el límite. Vuelve a intentarlo.",
+                Severity.Error);
+            _saving = false;
+            return;
+        }
+        State.NotifyDataChanged();
+        Snackbar.Add(message, Severity.Success);
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+}

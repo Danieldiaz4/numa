@@ -1,0 +1,83 @@
+@page "/ajustes/categorias"
+@implements IDisposable
+@inject AppState State
+@inject CategoryService CategoryService
+@inject IDialogService Dialogs
+@inject ILogger<Categories> Logger
+
+<PageTitle>Categorías · Numa</PageTitle>
+
+<div class="d-flex align-center gap-1 mb-4">
+    <MudIconButton Icon="@Icons.Material.Rounded.ArrowBack" Href="ajustes" aria-label="Volver a Ajustes" Edge="Edge.Start" />
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="flex-grow-1">Categorías</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Add" Size="Size.Small"
+               OnClick="() => Dialogs.ShowCategoryDialogAsync()">
+        Nueva
+    </MudButton>
+</div>
+
+@if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error" Class="my-4">
+        No se pudieron cargar las categorías. Vuelve a intentarlo en unos segundos.
+    </MudAlert>
+}
+else if (_categories is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+}
+else if (_categories.Count == 0)
+{
+    <EmptyState Icon="@Icons.Material.Rounded.Category" Title="No hay categorías"
+                Text="Crea al menos una para poder apuntar gastos." />
+}
+else
+{
+    <MudPaper Class="pa-2" Elevation="0" Outlined="true">
+        @foreach (var category in _categories)
+        {
+            <button @key="category.Id" type="button" class="list-row" aria-label="@($"Editar {category.Name}")"
+                    @onclick="() => Dialogs.ShowCategoryDialogAsync(category)">
+                <CategoryAvatar Category="category" />
+                <MudText Typo="Typo.body1" Class="flex-grow-1 text-truncate">@category.Name</MudText>
+                <MudIcon Icon="@Icons.Material.Rounded.ChevronRight" Class="mud-text-secondary" aria-hidden="true" />
+            </button>
+        }
+    </MudPaper>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2 px-1">
+        Al eliminar una categoría con gastos, podrás elegir a cuál moverlos.
+    </MudText>
+}
+
+@code {
+    private bool _loadFailed;
+    private IReadOnlyList<Category>? _categories;
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnStateChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _categories = await CategoryService.GetAllAsync();
+            _loadFailed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cargar las categorías.");
+            _loadFailed = true;
+        }
+    }
+
+    private void OnStateChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

@@ -1,0 +1,8 @@
+@* Icono de la categoría sobre un fondo tintado con su color (los tonos se ajustan al modo en app.css). *@
+<span class="category-avatar" style="--category-color: @(Category?.Color ?? CategoryColors.Fallback)" aria-hidden="true">
+    <MudIcon Icon="@CategoryIcons.Get(Category?.Icon)" Size="Size.Small" />
+</span>
+
+@code {
+    [Parameter] public Category? Category { get; set; }
+}

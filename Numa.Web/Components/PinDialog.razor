@@ -1,0 +1,61 @@
+@inject PinLockService Pin
+@inject ISnackbar Snackbar
+@inject ILogger<PinDialog> Logger
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+            De @PinLockService.MinLength a @PinLockService.MaxLength cifras. Si lo olvidas, la única salida es borrar los datos
+            del sitio en el navegador y restaurar una copia de seguridad.
+        </MudText>
+        <MudTextField T="string" @bind-Value="_pin" Label="PIN" InputType="InputType.Password" InputMode="InputMode.numeric"
+                      Pattern="[0-9]*" MaxLength="PinLockService.MaxLength" Variant="Variant.Outlined" Immediate="true" AutoFocus="true"
+                      Error="@(_pin is { Length: > 0 } && !PinLockService.IsValidFormat(_pin))" ErrorText="Solo cifras, entre 4 y 8"
+                      Class="mb-3" autocomplete="new-password" />
+        <MudTextField T="string" @bind-Value="_repeat" Label="Repite el PIN" InputType="InputType.Password" InputMode="InputMode.numeric"
+                      Pattern="[0-9]*" MaxLength="PinLockService.MaxLength" Variant="Variant.Outlined" Immediate="true"
+                      Error="@(_repeat is { Length: > 0 } && _repeat.Length >= (_pin?.Length ?? 0) && _repeat != _pin)" ErrorText="No coincide"
+                      OnKeyDown="OnKeyDownAsync" autocomplete="new-password" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="!IsValid || _saving" OnClick="SaveAsync">Guardar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private string? _pin;
+    private string? _repeat;
+    private bool _saving;
+
+    private bool IsValid => PinLockService.IsValidFormat(_pin) && _repeat == _pin;
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await SaveAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!IsValid || _saving)
+            return;
+
+        _saving = true;
+        try
+        {
+            await Pin.SetAsync(_pin!);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo guardar el PIN.");
+            Snackbar.Add("No se pudo guardar el PIN.", Severity.Error);
+            _saving = false;
+            return;
+        }
+        Snackbar.Add("PIN activado", Severity.Success);
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+}

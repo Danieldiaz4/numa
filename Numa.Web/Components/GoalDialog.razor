@@ -1,0 +1,110 @@
+@inject SavingsGoalService Goals
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject ILogger<GoalDialog> Logger
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField T="string" @bind-Value="_name" Label="Nombre" Placeholder="Vacaciones, coche, colchón…" Variant="Variant.Outlined"
+                      MaxLength="SavingsGoalService.MaxNameLength" Immediate="true" AutoFocus="@(Goal is null)" Class="mb-3" />
+        <AmountField @bind-Value="_target" Label="Meta" Class="mb-3" />
+        <AmountField @bind-Value="_saved" Label="Ahorrado ya" AllowZero="true" Class="mb-3" />
+        <MudDatePicker @bind-Date="_deadline" Label="Fecha límite (opcional)" Variant="Variant.Outlined" PickerVariant="PickerVariant.Dialog"
+                       DateFormat="dd/MM/yyyy" Editable="false" Clearable="true"
+                       MinDate="ExpenseDates.Min.ToDateTime(TimeOnly.MinValue)" MaxDate="ExpenseDates.Max.ToDateTime(TimeOnly.MinValue)"
+                       HelperText="Con fecha, verás cuánto apartar cada mes." />
+    </DialogContent>
+    <DialogActions>
+        @if (Goal is not null)
+        {
+            <MudIconButton Icon="@Icons.Material.Rounded.Delete" Color="Color.Error" OnClick="DeleteAsync" Disabled="_saving"
+                           aria-label="Eliminar objetivo" title="Eliminar" Class="mr-auto" />
+        }
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="!IsValid || _saving" OnClick="SaveAsync">Guardar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>Objetivo a editar, o null para crear uno. No se modifica hasta guardar.</summary>
+    [Parameter] public SavingsGoal? Goal { get; set; }
+
+    private string? _name;
+    private decimal? _target;
+    private decimal? _saved = 0;
+    private DateTime? _deadline;
+    private bool _saving;
+
+    private bool IsValid => !string.IsNullOrWhiteSpace(_name) && _target > 0 && _saved >= 0;
+
+    protected override void OnInitialized()
+    {
+        if (Goal is { } g)
+        {
+            _name = g.Name;
+            _target = g.TargetAmount;
+            _saved = g.SavedAmount;
+            _deadline = g.Deadline?.ToDateTime(TimeOnly.MinValue);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!IsValid || _saving)
+            return;
+
+        _saving = true;
+        var goal = new SavingsGoal
+        {
+            Id = Goal?.Id ?? Guid.NewGuid(),
+            Name = _name!,
+            TargetAmount = _target!.Value,
+            SavedAmount = _saved!.Value,
+            Deadline = _deadline is { } d ? DateOnly.FromDateTime(d) : null,
+        };
+        try
+        {
+            await Goals.SaveAsync(goal);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo guardar el objetivo.");
+            Snackbar.Add(ex is ArgumentException ? "Revisa el nombre, los importes y la fecha." : "No se pudo guardar el objetivo. Vuelve a intentarlo.",
+                Severity.Error);
+            _saving = false;
+            return;
+        }
+
+        State.NotifyDataChanged();
+        Snackbar.Add(Goal is null ? "Objetivo creado" : "Objetivo actualizado", Severity.Success);
+        MudDialog.Close(DialogResult.Ok(goal));
+    }
+
+    private async Task DeleteAsync()
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Eliminar objetivo", $"Se borrará «{Goal!.Name}». El dinero que tengas apartado no se ve afectado: solo deja de seguirse aquí.",
+            yesText: "Eliminar", cancelText: "Cancelar");
+        if (confirmed != true)
+            return;
+
+        _saving = true;
+        try
+        {
+            await Goals.DeleteAsync(Goal.Id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo eliminar el objetivo {Id}.", Goal.Id);
+            Snackbar.Add("No se pudo eliminar el objetivo. Vuelve a intentarlo.", Severity.Error);
+            _saving = false;
+            return;
+        }
+        State.NotifyDataChanged();
+        Snackbar.Add("Objetivo eliminado", Severity.Info);
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+}

@@ -1,0 +1,141 @@
+@page "/ajustes/recurrentes"
+@implements IDisposable
+@inject AppState State
+@inject RecurringExpenseService RecurringService
+@inject CategoryService CategoryService
+@inject IDialogService Dialogs
+@inject ISnackbar Snackbar
+@inject ILogger<Recurring> Logger
+
+<PageTitle>Gastos recurrentes · Numa</PageTitle>
+
+<div class="d-flex align-center gap-1 mb-4">
+    <MudIconButton Icon="@Icons.Material.Rounded.ArrowBack" Href="ajustes" aria-label="Volver a Ajustes" Edge="Edge.Start" />
+    <MudText Typo="Typo.h5" HtmlTag="h1" Class="flex-grow-1">Recurrentes</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Add" Size="Size.Small"
+               OnClick="() => Dialogs.ShowRecurringExpenseDialogAsync()">
+        Nuevo
+    </MudButton>
+</div>
+
+@if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error" Class="my-4">
+        No se pudieron cargar los gastos recurrentes. Vuelve a intentarlo en unos segundos.
+    </MudAlert>
+}
+else if (_items is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+}
+else if (_items.Count == 0)
+{
+    <EmptyState Icon="@Icons.Material.Rounded.EventRepeat" Title="No hay gastos recurrentes"
+                Text="Añade el alquiler, tus suscripciones u otros pagos fijos y se apuntarán solos cada vez que toque." />
+}
+else
+{
+    <MudPaper Class="pa-2" Elevation="0" Outlined="true">
+        @foreach (var item in _items)
+        {
+            var category = _categories.GetValueOrDefault(item.CategoryId);
+            var name = category?.Name ?? "Sin categoría";
+            var label = item.Note is null ? name : $"{item.Note}, {name}";
+            <div @key="item.Id" class="@($"d-flex align-center {(item.Active ? null : "recurring-paused")}")">
+                <button type="button" class="expense-row"
+                        aria-label="@($"{label}, {Format.Money(item.Amount)}, {Subtitle(item, null)}. Editar")"
+                        @onclick="() => Dialogs.ShowRecurringExpenseDialogAsync(item)">
+                    <CategoryAvatar Category="category" />
+                    <span class="expense-row-text">
+                        <MudText Typo="Typo.body1" Class="text-truncate">@(item.Note ?? name)</MudText>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary text-truncate d-block">@Subtitle(item, name)</MudText>
+                    </span>
+                    <MudText Typo="Typo.body1" Class="expense-row-amount">@Format.Money(item.Amount)</MudText>
+                </button>
+                <MudIconButton Icon="@(item.Active ? Icons.Material.Rounded.Pause : Icons.Material.Rounded.PlayArrow)"
+                               Size="Size.Small" Disabled="_busy"
+                               aria-label="@(item.Active ? $"Pausar {name}" : $"Reanudar {name}")"
+                               OnClick="() => ToggleActiveAsync(item)" />
+            </div>
+        }
+    </MudPaper>
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2 px-1">
+        Los gastos se apuntan al abrir la app el día que toca o después. Al reanudar uno en pausa no se recuperan los periodos pausados.
+    </MudText>
+}
+
+@code {
+    private bool _loadFailed;
+    private bool _busy;
+    private IReadOnlyList<RecurringExpense>? _items;
+    private Dictionary<Guid, Category> _categories = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnStateChanged;
+        await LoadAsync();
+    }
+
+    private void OnStateChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _categories = (await CategoryService.GetAllAsync()).ToDictionary(c => c.Id);
+            _items = await RecurringService.GetAllAsync();
+            _loadFailed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cargar los gastos recurrentes.");
+            _loadFailed = true;
+        }
+    }
+
+    private async Task ToggleActiveAsync(RecurringExpense item)
+    {
+        _busy = true;
+        try
+        {
+            await RecurringService.SetActiveAsync(item.Id, !item.Active, State.Today);
+            var generated = item.Active ? 0 : await RecurringService.GenerateDueAsync(State.Today);
+            Snackbar.Add(item.Active ? "Gasto recurrente en pausa" : "Gasto recurrente reanudado", Severity.Info);
+            if (generated > 0)
+                Snackbar.Add(generated == 1 ? "Se ha apuntado 1 gasto" : $"Se han apuntado {generated} gastos", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo cambiar el estado del gasto recurrente {Id}.", item.Id);
+            Snackbar.Add("No se pudo guardar el cambio.", Severity.Error);
+        }
+        finally
+        {
+            _busy = false;
+        }
+        State.NotifyDataChanged();
+    }
+
+    /// <summary>Categoría (si la nota ocupa el título), frecuencia y próxima fecha. Sin categoría si es null.</summary>
+    private string Subtitle(RecurringExpense item, string? categoryName)
+    {
+        var parts = new List<string>();
+        if (item.Note is not null && categoryName is not null)
+            parts.Add(categoryName);
+        parts.Add(RecurringExpenseDialog.FrequencyName(item.Frequency));
+        parts.Add(item.Active ? $"Próximo: {NextDateText(item.NextDate)}" : "En pausa");
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>"Hoy", "Mañana", "5 de diciembre" o, si es de otro año, "5 de enero de 2027".</summary>
+    private string NextDateText(DateOnly date) =>
+        date == State.Today ? "Hoy"
+        : date == State.Today.AddDays(1) ? "Mañana"
+        : date.ToString(date.Year == State.Today.Year ? "d 'de' MMMM" : "d 'de' MMMM 'de' yyyy");
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

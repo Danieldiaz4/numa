@@ -1,0 +1,294 @@
+@inject CategoryService CategoryService
+@inject CategoryBudgetService CategoryBudgets
+@inject ExpenseService Expenses
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject ILogger<ExpenseDialog> Logger
+
+<MudDialog>
+    <DialogContent>
+        <AmountField @bind-Value="_amount" AutoFocus="@(Expense is null)" OnEnter="SaveAsync" Large="true" Class="mb-3" />
+
+        <MudText Typo="Typo.caption" Class="mud-text-secondary" id="expense-category-label">Categoría</MudText>
+        @if (_categories is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-3" />
+        }
+        else if (_categories.Count == 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="my-2">No hay categorías.</MudAlert>
+        }
+        else
+        {
+            <CategoryPicker Categories="_categories" @bind-Value="_categoryId" LabelledBy="expense-category-label" Class="mb-4" />
+        }
+
+        <div class="expense-date mb-4">
+            <button type="button" class="@($"filter-chip {(IsDay(0) ? "selected" : null)}")"
+                    aria-pressed="@(IsDay(0) ? "true" : "false")" @onclick="() => SetDay(0)">Hoy</button>
+            <button type="button" class="@($"filter-chip {(IsDay(-1) ? "selected" : null)}")"
+                    aria-pressed="@(IsDay(-1) ? "true" : "false")" @onclick="() => SetDay(-1)">Ayer</button>
+            <MudDatePicker @bind-Date="_date" aria-label="Fecha" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           PickerVariant="PickerVariant.Dialog" DateFormat="dd/MM/yyyy" Editable="false"
+                           MinDate="ExpenseDates.Min.ToDateTime(TimeOnly.MinValue)"
+                           MaxDate="ExpenseDates.LatestFor(State.Today).ToDateTime(TimeOnly.MinValue)"
+                           Error="_date is not null && !IsDateValid" ErrorText="Fecha fuera del intervalo permitido" />
+        </div>
+
+        <MudTextField T="string" @bind-Value="_note" Label="Nota (opcional)" Variant="Variant.Outlined"
+                      MaxLength="ExpenseService.MaxNoteLength" Counter="ExpenseService.MaxNoteLength" Immediate="true"
+                      Class="mb-3" OnKeyDown="OnKeyDownAsync" />
+
+        @if (Suggestions is { Count: > 0 } suggestions)
+        {
+            @* Gastos anteriores con una nota parecida: un toque rellena importe, categoría y forma de pago. *@
+            <div class="filter-chips mb-3" role="group" aria-label="Gastos parecidos anteriores">
+                @foreach (var suggestion in suggestions)
+                {
+                    var category = _categories?.FirstOrDefault(c => c.Id == suggestion.CategoryId);
+                    <button type="button" class="filter-chip suggestion-chip" @onclick="() => ApplySuggestion(suggestion)"
+                            aria-label="@($"Usar {suggestion.Note}, {Format.Money(suggestion.Amount)}{(category is null ? "" : $", {category.Name}")}")">
+                        @if (category is not null)
+                        {
+                            <CategoryAvatar Category="category" />
+                        }
+                        <span class="text-truncate">@suggestion.Note</span>
+                        <b class="tabular-nums">@Format.Money(suggestion.Amount)</b>
+                    </button>
+                }
+            </div>
+        }
+
+        @if (Expense is not null)
+        {
+            <div class="d-flex justify-space-between">
+                <MudButton StartIcon="@Icons.Material.Rounded.ContentCopy" OnClick="DuplicateAsync" Disabled="_saving">Duplicar</MudButton>
+                <MudButton StartIcon="@Icons.Material.Rounded.Delete" Color="Color.Error" OnClick="DeleteAsync" Disabled="_saving">Eliminar</MudButton>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <div class="expense-actions">
+            <MudSelect T="PaymentMethod" @bind-Value="_paymentMethod" aria-label="Forma de pago" Variant="Variant.Outlined" Margin="Margin.Dense">
+                @foreach (var method in Enum.GetValues<PaymentMethod>())
+                {
+                    <MudSelectItem Value="method">@Format.PaymentMethodName(method)</MudSelectItem>
+                }
+            </MudSelect>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="!IsValid || _saving" OnClick="SaveAsync">
+                Guardar gasto
+            </MudButton>
+        </div>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>Gasto a editar, o null para crear uno nuevo. No se modifica hasta guardar.</summary>
+    [Parameter] public Expense? Expense { get; set; }
+
+    /// <summary>Al crear, gasto del que se copian importe, categoría, nota y forma de pago (duplicar).</summary>
+    [Parameter] public Expense? Template { get; set; }
+
+    private IReadOnlyList<Category>? _categories;
+
+    /// <summary>Gastos anteriores para las sugerencias; solo se cargan al crear.</summary>
+    private IReadOnlyList<Expense>? _history;
+    private decimal? _amount;
+    private Guid? _categoryId;
+    private DateTime? _date;
+    private string? _note;
+    private PaymentMethod _paymentMethod = PaymentMethod.Card;
+    private bool _saving;
+
+    private bool IsValid => _amount > 0 && _categoryId is not null && _date is not null && IsDateValid;
+
+    private bool IsDateValid => _date is { } d && ExpenseDates.IsValid(DateOnly.FromDateTime(d));
+
+    protected override async Task OnInitializedAsync()
+    {
+        if ((Expense ?? Template) is { } e)
+        {
+            _amount = e.Amount;
+            _categoryId = e.CategoryId;
+            _note = e.Note;
+            _paymentMethod = e.PaymentMethod;
+        }
+        _date = (Expense?.Date ?? State.DefaultExpenseDate).ToDateTime(TimeOnly.MinValue);
+
+        try
+        {
+            _categories = await CategoryService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cargar las categorías.");
+            Snackbar.Add("No se pudieron cargar las categorías.", Severity.Error);
+            _categories = [];
+        }
+
+        if (Expense is null)
+        {
+            try
+            {
+                _history = await Expenses.GetAllAsync();
+            }
+            catch (Exception ex)
+            {
+                // Sin historial simplemente no hay sugerencias.
+                Logger.LogWarning(ex, "No se pudieron cargar los gastos para las sugerencias.");
+            }
+        }
+
+        if (_categoryId is null || _categories.All(c => c.Id != _categoryId))
+            _categoryId = _categories.FirstOrDefault(c => c.Id == State.LastCategoryId)?.Id ?? _categories.FirstOrDefault()?.Id;
+    }
+
+    /// <summary>Sugerencias para la nota escrita, sin la que ya está aplicada tal cual.</summary>
+    private IReadOnlyList<ExpenseSuggestion>? Suggestions =>
+        _history is null
+            ? null
+            : ExpenseSuggestions.ForNote(_history, _note)
+                .Where(s => !(s.Amount == _amount && s.CategoryId == _categoryId
+                              && string.Equals(s.Note, _note?.Trim(), StringComparison.CurrentCultureIgnoreCase)))
+                .ToList();
+
+    private void ApplySuggestion(ExpenseSuggestion suggestion)
+    {
+        _note = suggestion.Note;
+        _amount = suggestion.Amount;
+        if (_categories?.Any(c => c.Id == suggestion.CategoryId) == true)
+            _categoryId = suggestion.CategoryId;
+        _paymentMethod = suggestion.PaymentMethod;
+    }
+
+    /// <summary>Cierra la edición y abre un gasto nuevo con los mismos datos y la fecha por defecto.</summary>
+    private async Task DuplicateAsync()
+    {
+        MudDialog.Cancel();
+        await Dialogs.ShowDuplicateExpenseDialogAsync(Expense!);
+    }
+
+    private bool IsDay(int offset) => _date is { } d && DateOnly.FromDateTime(d) == State.Today.AddDays(offset);
+
+    private void SetDay(int offset) => _date = State.Today.AddDays(offset).ToDateTime(TimeOnly.MinValue);
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await SaveAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!IsValid || _saving)
+            return;
+
+        _saving = true;
+        var expense = new Expense
+        {
+            Id = Expense?.Id ?? Guid.NewGuid(),
+            Amount = _amount!.Value,
+            CategoryId = _categoryId!.Value,
+            Date = DateOnly.FromDateTime(_date!.Value),
+            Note = _note,
+            PaymentMethod = _paymentMethod,
+            RecurringId = Expense?.RecurringId,
+        };
+        try
+        {
+            await Expenses.SaveAsync(expense);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo guardar el gasto.");
+            Snackbar.Add(ex is ArgumentException ? "Revisa el importe y la fecha." : "No se pudo guardar el gasto. Vuelve a intentarlo.",
+                Severity.Error);
+            _saving = false;
+            return;
+        }
+
+        State.LastCategoryId = expense.CategoryId;
+        State.NotifyDataChanged();
+        Snackbar.Add(Expense is null ? "Gasto añadido" : "Gasto actualizado", Severity.Success);
+        try
+        {
+            await WarnIfBudgetThresholdCrossedAsync(expense);
+        }
+        catch (Exception ex)
+        {
+            // El gasto ya está guardado: si falla el aviso, solo se registra.
+            Logger.LogWarning(ex, "No se pudo comprobar el límite de la categoría.");
+        }
+        MudDialog.Close(DialogResult.Ok(expense));
+    }
+
+    /// <summary>Avisa si el gasto hace que su categoría llegue al 80 % o al 100 % de su límite.</summary>
+    private async Task WarnIfBudgetThresholdCrossedAsync(Expense saved)
+    {
+        var month = YearMonth.From(saved.Date);
+        if (!(await CategoryBudgets.GetEffectiveAsync(month)).TryGetValue(saved.CategoryId, out var limit))
+            return;
+
+        var after = (await Expenses.GetForMonthAsync(month)).Where(e => e.CategoryId == saved.CategoryId).Sum(e => e.Amount);
+        var previous = Expense is { } old && old.CategoryId == saved.CategoryId && month.Contains(old.Date) ? old.Amount : 0;
+        var before = after - saved.Amount + previous;
+
+        var name = _categories?.FirstOrDefault(c => c.Id == saved.CategoryId)?.Name ?? "Categoría";
+        switch (CategoryBreakdown.CrossedThreshold(limit, before, after))
+        {
+            case BudgetStatus.OverLimit:
+                Snackbar.Add($"{name}: {(after > limit ? "has superado" : "has llegado a")} su límite de {Format.Money(limit)} ({after / limit:P0})",
+                    Severity.Error);
+                break;
+            case BudgetStatus.NearLimit:
+                Snackbar.Add($"{name}: llevas el {after / limit:P0} del límite de {Format.Money(limit)}", Severity.Warning);
+                break;
+        }
+    }
+
+    /// <summary>Borra sin preguntar y ofrece "Deshacer" unos segundos, que vuelve a guardar el gasto tal cual.</summary>
+    private async Task DeleteAsync()
+    {
+        var deleted = Expense!;
+        _saving = true;
+        try
+        {
+            await Expenses.DeleteAsync(deleted.Id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo eliminar el gasto {Id}.", deleted.Id);
+            Snackbar.Add("No se pudo eliminar el gasto. Vuelve a intentarlo.", Severity.Error);
+            _saving = false;
+            return;
+        }
+        State.NotifyDataChanged();
+
+        // El diálogo se cierra enseguida: el aviso solo usa servicios singleton.
+        var (expenses, state, snackbar, logger) = (Expenses, State, Snackbar, Logger);
+        Snackbar.Add("Gasto eliminado", Severity.Info, options =>
+        {
+            options.Action = "Deshacer";
+            options.ActionColor = Color.Primary;
+            options.VisibleStateDuration = 6000;
+            options.OnClick = async _ =>
+            {
+                try
+                {
+                    await expenses.SaveAsync(deleted);
+                    state.NotifyDataChanged();
+                    snackbar.Add("Gasto restaurado", Severity.Success);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "No se pudo restaurar el gasto {Id}.", deleted.Id);
+                    snackbar.Add("No se pudo restaurar el gasto.", Severity.Error);
+                }
+            };
+        });
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+}

@@ -1,0 +1,89 @@
+@using ApexCharts
+@using Format = Numa.Web.Formatting.Format
+@inherits ThemedChart<CumulativePoint>
+
+@* Gasto acumulado del mes frente a la línea ideal (el presupuesto repartido a partes iguales) y,
+   en el mes en curso, la proyección hasta fin de mes al ritmo actual. *@
+<div class="stats-chart" role="img" aria-label="@AriaLabel">
+    <ApexChart @key="Version" TItem="CumulativePoint" Options="Options" Height="@ChartHeight" XAxisType="XAxisType.Numeric">
+        <ApexPointSeries TItem="CumulativePoint" Items="Items" Name="Gastado" SeriesType="SeriesType.Line"
+                         XValue="p => p.Day" YValue="p => p.Spent" Color="@PrimaryColor"
+                         Stroke="@(new SeriesStroke { Width = 3, Color = PrimaryColor })" />
+        @if (HasProjection)
+        {
+            <ApexPointSeries TItem="CumulativePoint" Items="Items" Name="Proyección" SeriesType="SeriesType.Line"
+                             XValue="p => p.Day" YValue="p => p.Projected" Color="@ProjectionColor"
+                             Stroke="@(new SeriesStroke { Width = 2, Color = ProjectionColor, DashSpace = 5 })" />
+        }
+        @if (HasIdeal)
+        {
+            <ApexPointSeries TItem="CumulativePoint" Items="Items" Name="Ideal" SeriesType="SeriesType.Line"
+                             XValue="p => p.Day" YValue="p => p.Ideal" Color="@IdealColor"
+                             Stroke="@(new SeriesStroke { Width = 2, Color = IdealColor, DashSpace = 3 })" />
+        }
+    </ApexChart>
+</div>
+
+@code {
+    private const string DayFormatter = "function (value) { return 'Día ' + Math.round(value); }";
+
+    private bool HasProjection => Items.Any(p => p.Projected is not null);
+    private bool HasIdeal => Items.Any(p => p.Ideal is not null);
+
+    private string PrimaryColor => IsDarkMode ? "#9DBDF5" : "#2453A6";
+    private string ProjectionColor => IsDarkMode ? "#FBBF24" : "#D97706";
+    private string IdealColor => IsDarkMode ? "#A8B2C5" : "#667185";
+
+    private string AriaLabel
+    {
+        get
+        {
+            var spent = Items.LastOrDefault(p => p.Spent is not null)?.Spent ?? 0;
+            var text = $"Gasto acumulado del mes: {Format.Money(spent)}";
+            if (Items.LastOrDefault()?.Projected is decimal projected)
+                text += $"; proyección a fin de mes: {Format.Money(projected)}";
+            if (Items.LastOrDefault()?.Ideal is decimal ideal)
+                text += $"; presupuesto: {Format.Money(ideal)}";
+            return text;
+        }
+    }
+
+    protected override ApexChartOptions<CumulativePoint> BuildOptions()
+    {
+        var options = BaseOptions();
+        options.Legend = new Legend { Show = true, Position = LegendPosition.Bottom, ShowForSingleSeries = false };
+        options.Markers = new Markers { Size = 0 };
+        options.Stroke = new Stroke { Curve = Curve.Straight };
+        options.Xaxis = new XAxis
+        {
+            Min = 1,
+            Max = Items.Count,
+            TickAmount = Math.Min(Items.Count - 1, 6),
+            Labels = new XAxisLabels { Formatter = "function (value) { return Math.round(value); }" },
+            Tooltip = new XAxisTooltip { Enabled = false },
+        };
+        options.Yaxis = [new YAxis { Min = 0, ForceNiceScale = true, Labels = new YAxisLabels { Formatter = CompactEuroFormatter } }];
+        options.Tooltip.Shared = true;
+        options.Tooltip.Intersect = false;
+        options.Tooltip.X = new TooltipX { Formatter = DayFormatter };
+
+        // Marca el día de hoy, donde termina lo gastado y empieza la proyección.
+        if (Items.FirstOrDefault(p => p.Projected is not null) is { } today)
+        {
+            options.Annotations = new Annotations
+            {
+                Xaxis =
+                [
+                    new AnnotationsXAxis
+                    {
+                        X = today.Day,
+                        BorderColor = IdealColor,
+                        StrokeDashArray = 0,
+                        Label = new Label { Text = "Hoy", Orientation = ApexCharts.Orientation.Horizontal, BorderColor = IdealColor, Style = new Style { Background = IdealColor, Color = IsDarkMode ? "#1A2233" : "#fff" } },
+                    },
+                ],
+            };
+        }
+        return options;
+    }
+}

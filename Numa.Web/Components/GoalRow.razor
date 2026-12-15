@@ -1,0 +1,42 @@
+@inject IDialogService Dialogs
+@inject AppState State
+
+@* Objetivo de ahorro con su progreso. Tocarlo lo edita; el botón + añade o retira dinero. *@
+<div class="goal-row">
+    <button type="button" class="list-row align-start flex-grow-1" @onclick="() => Dialogs.ShowGoalDialogAsync(Goal)"
+            aria-label="@($"{Goal.Name}: {Format.Money(Goal.SavedAmount)} de {Format.Money(Goal.TargetAmount)}. {StatusText}. Editar")">
+        <span class="@($"stat-icon mb-0 flex-none {(Progress.IsReached ? "stat-icon-success" : Progress.IsOverdue ? "stat-icon-error" : "")}")" aria-hidden="true">
+            <MudIcon Icon="@(Progress.IsReached ? Icons.Material.Rounded.EmojiEvents : Icons.Material.Rounded.Savings)" Size="Size.Small" />
+        </span>
+        <span class="list-row-text">
+            <span class="d-flex align-baseline gap-2">
+                <MudText Typo="Typo.body1" Class="flex-grow-1 text-truncate">@Goal.Name</MudText>
+                <MudText Typo="Typo.body2" Class="tabular-nums font-weight-medium goal-amount">
+                    @Format.Money(Goal.SavedAmount)<span class="mud-text-secondary"> / @Format.Money(Goal.TargetAmount)</span>
+                </MudText>
+            </span>
+            <MudProgressLinear Value="@((double)Progress.Ratio * 100)" Rounded="true" Size="Size.Small" Class="my-1"
+                               Color="@(Progress.IsReached ? Color.Success : Progress.IsOverdue ? Color.Error : Color.Primary)" />
+            <MudText Typo="Typo.caption" Class="@($"d-block {(Progress.IsOverdue ? "mud-error-text" : Progress.IsReached ? "mud-success-text" : "mud-text-secondary")}")">
+                @StatusText
+            </MudText>
+        </span>
+    </button>
+    <MudIconButton Icon="@Icons.Material.Rounded.AddCircleOutline" Color="Color.Primary" aria-label="@($"Añadir o retirar dinero de {Goal.Name}")"
+                   OnClick="() => Dialogs.ShowContributionDialogAsync(Goal)" />
+</div>
+
+@code {
+    [Parameter, EditorRequired] public SavingsGoal Goal { get; set; } = default!;
+
+    private GoalProgress Progress => GoalProgress.For(Goal, State.Today);
+
+    private string StatusText => Progress switch
+    {
+        { IsReached: true } => "¡Conseguido!",
+        { IsOverdue: true } => $"Plazo vencido · faltan {Format.Money(Progress.Remaining)}",
+        { MonthlyNeeded: decimal monthly } =>
+            $"Faltan {Format.Money(Progress.Remaining)} · {Format.Money(monthly)}/mes hasta {Format.MonthName(YearMonth.From(Goal.Deadline!.Value)).ToLowerInvariant()}",
+        _ => $"Faltan {Format.Money(Progress.Remaining)} ({Format.Percent(Progress.Ratio)} conseguido)",
+    };
+}

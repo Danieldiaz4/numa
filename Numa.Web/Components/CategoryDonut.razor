@@ -1,0 +1,48 @@
+@using ApexCharts
+@inherits ThemedChart<CategorySpending>
+
+@* Dónut del gasto por categoría. *@
+<div class="category-donut" role="img" aria-label="@AriaLabel">
+    <ApexChart @key="Version" TItem="CategorySpending" Options="Options" Height="@ChartHeight">
+        <ApexPointSeries TItem="CategorySpending" Items="Items" Name="Gasto" SeriesType="SeriesType.Donut"
+                         XValue="@(s => s.Category?.Name ?? "Sin categoría")" YValue="s => s.Spent" />
+    </ApexChart>
+</div>
+
+@code {
+    private const string TotalFormatter =
+        "function (w) { const total = w.globals.seriesTotals.reduce((a, b) => a + b, 0);"
+        + " return new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(total); }";
+
+    private string AriaLabel =>
+        "Gasto por categoría: " + string.Join(", ", Items.Select(s => $"{s.Category?.Name ?? "Sin categoría"} {s.Share:P0}"));
+
+    protected override int DefaultHeight => 260;
+
+    protected override ApexChartOptions<CategorySpending> BuildOptions()
+    {
+        var options = BaseOptions();
+        options.Grid = null;
+        options.Colors = Items.Select(s => s.Category?.Color ?? CategoryColors.Fallback).ToList();
+        options.Legend = new Legend { Show = false };
+        // El borde separa las porciones con el color de la tarjeta.
+        options.Stroke = new Stroke { Width = 2, Colors = [IsDarkMode ? "#1A2233" : "#FCFDFF"] };
+        options.PlotOptions = new PlotOptions
+        {
+            Pie = new PlotOptionsPie
+            {
+                Donut = new PlotOptionsDonut
+                {
+                    Size = "68%",
+                    Labels = new DonutLabels
+                    {
+                        Show = true,
+                        Value = new DonutLabelValue { Formatter = EuroFormatter },
+                        Total = new DonutLabelTotal { Show = true, ShowAlways = true, Label = "Total", Formatter = TotalFormatter },
+                    },
+                },
+            },
+        };
+        return options;
+    }
+}

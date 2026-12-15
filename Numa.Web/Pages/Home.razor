@@ -1,0 +1,289 @@
+@page "/"
+@implements IDisposable
+@inject AppState State
+@inject BudgetService Budgets
+@inject IncomeService Incomes
+@inject SavingsGoalService GoalService
+@inject ExpenseService Expenses
+@inject CategoryService CategoryService
+@inject CategoryBudgetService CategoryBudgets
+@inject IDialogService Dialogs
+@inject ILogger<Home> Logger
+
+<PageTitle>Inicio · Numa</PageTitle>
+
+<div class="page-header">
+    <MudText Typo="Typo.h5" HtmlTag="h1">Resumen</MudText>
+    <MonthSelector />
+</div>
+
+@if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error" Class="my-4">
+        No se pudo cargar el resumen. Vuelve a intentarlo en unos segundos.
+    </MudAlert>
+}
+else if (_summary is not { } summary)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-4" />
+}
+else
+{
+    @if (summary.HasBudget)
+    {
+        <section class="@($"numa-hero mb-3 {HeroClass(summary)}")" aria-label="Presupuesto del mes">
+            <div class="d-flex align-start gap-2">
+                <div class="flex-grow-1">
+                    <p class="numa-hero-caption">@(summary.IsOverBudget ? "Te has pasado" : "Te queda este mes")</p>
+                    <p class="numa-hero-amount">@Format.Money(Math.Abs(summary.Remaining!.Value))</p>
+                </div>
+                <button type="button" class="numa-hero-action" aria-label="Editar presupuesto" @onclick="EditBudgetAsync">
+                    <MudIcon Icon="@Icons.Material.Rounded.Edit" Size="Size.Small" aria-hidden="true" />
+                </button>
+            </div>
+
+            <div class="numa-hero-track" role="progressbar" aria-label="Porcentaje del presupuesto gastado"
+                 aria-valuemin="0" aria-valuemax="100" aria-valuenow="@((int)ProgressValue(summary))">
+                <div class="numa-hero-bar" style="width: @(ProgressValue(summary).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></div>
+            </div>
+
+            <div class="numa-hero-footer">
+                <span>Gastado @Format.Money(summary.Spent) de @Format.Money(summary.Budget!.Value)</span>
+                <b>@summary.SpentRatio!.Value.ToString("P0")</b>
+            </div>
+        </section>
+    }
+    else
+    {
+        <MudPaper Class="pa-4 mb-3" Elevation="0" Outlined="true">
+            <MudText Typo="Typo.subtitle1" Class="mb-1">Sin presupuesto este mes</MudText>
+            <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+                Llevas gastado @Format.Money(summary.Spent). Define un presupuesto para ver cuánto te queda cada día.
+            </MudText>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Rounded.Savings"
+                       OnClick="EditBudgetAsync">
+                Definir presupuesto
+            </MudButton>
+        </MudPaper>
+    }
+
+    @if (summary.DailyAllowance is decimal allowance)
+    {
+        <div class="stat-grid mb-3">
+            <MudPaper Class="pa-3 stat-tile" Elevation="0" Outlined="true">
+                <span class="stat-icon" aria-hidden="true"><MudIcon Icon="@Icons.Material.Rounded.CalendarMonth" Size="Size.Small" /></span>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Gasto diario permitido</MudText>
+                <MudText Typo="Typo.h6" HtmlTag="p" Class="tabular-nums">@Format.Money(allowance)</MudText>
+                <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                    durante @summary.DaysRemaining @(summary.DaysRemaining == 1 ? "día" : "días")
+                </MudText>
+            </MudPaper>
+            <MudPaper Class="pa-3 stat-tile" Elevation="0" Outlined="true">
+                @if (State.IsCurrentMonth)
+                {
+                    var available = summary.AvailableToday!.Value;
+                    <span class="@($"stat-icon {(available < 0 ? "stat-icon-error" : "stat-icon-success")}")" aria-hidden="true">
+                        <MudIcon Icon="@(available < 0 ? Icons.Material.Rounded.TrendingUp : Icons.Material.Rounded.CheckCircle)" Size="Size.Small" />
+                    </span>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @(available < 0 ? "Hoy te has pasado" : "Hoy puedes gastar")
+                    </MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p" Class="@($"tabular-nums {(available < 0 ? "mud-error-text" : "mud-success-text")}")">
+                        @Format.Money(Math.Abs(available))
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        llevas @Format.Money(summary.SpentToday) hoy
+                    </MudText>
+                }
+                else
+                {
+                    <span class="stat-icon" aria-hidden="true"><MudIcon Icon="@Icons.Material.Rounded.Event" Size="Size.Small" /></span>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Mes futuro</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p">@summary.DaysRemaining días</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">por delante</MudText>
+                }
+            </MudPaper>
+        </div>
+    }
+
+    @if (_savings is { } savings)
+    {
+        var negative = savings.Savings < 0;
+        <MudPaper Class="pa-3 mb-3" Elevation="0" Outlined="true">
+            <div class="d-flex align-center gap-3">
+                <span class="@($"stat-icon mb-0 flex-none {(negative ? "stat-icon-error" : "stat-icon-success")}")" aria-hidden="true">
+                    <MudIcon Icon="@(negative ? Icons.Material.Rounded.TrendingDown : Icons.Material.Rounded.Savings)" Size="Size.Small" />
+                </span>
+                <div class="flex-grow-1" style="min-width: 0">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @(negative ? "Gastas más de lo que ingresas" : State.IsCurrentMonth ? "Ahorro hasta ahora" : "Ahorro del mes")
+                    </MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="p" Class="@($"tabular-nums {(negative ? "mud-error-text" : "mud-success-text")}")">
+                        @Format.Money(savings.Savings)
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                        @(savings.Rate is { } rate && rate > 0 ? $"{Format.Percent(Math.Floor(rate * 100) / 100)} de tus " : "")ingresos de @Format.Money(savings.Income)
+                    </MudText>
+                </div>
+                <MudIconButton Icon="@Icons.Material.Rounded.Edit" Size="Size.Small" OnClick="EditIncomeAsync" aria-label="Editar ingresos" />
+            </div>
+        </MudPaper>
+    }
+    else
+    {
+        <MudPaper Class="pa-2 mb-3" Elevation="0" Outlined="true">
+            <button type="button" class="list-row" @onclick="EditIncomeAsync">
+                <MudIcon Icon="@Icons.Material.Rounded.Savings" Color="Color.Primary" aria-hidden="true" />
+                <span class="list-row-text">
+                    <MudText Typo="Typo.subtitle1">Apunta tus ingresos</MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">Para ver cuánto ahorras cada mes</MudText>
+                </span>
+                <MudIcon Icon="@Icons.Material.Rounded.ChevronRight" Class="mud-text-secondary" aria-hidden="true" />
+            </button>
+        </MudPaper>
+    }
+
+    @foreach (var warning in _breakdown.Where(s => s.Status is BudgetStatus.NearLimit or BudgetStatus.OverLimit))
+    {
+        var over = warning.Status == BudgetStatus.OverLimit;
+        <MudAlert @key="warning.CategoryId" Severity="@(over ? Severity.Error : Severity.Warning)" Dense="true" Class="mb-2"
+                  Icon="@(over ? Icons.Material.Rounded.Error : Icons.Material.Rounded.Warning)">
+            <b>@warning.Category!.Name</b>:
+            @(over ? $"{(warning.Remaining < 0 ? "has superado" : "has llegado a")} su límite ({warning.BudgetRatio:P0} de {Format.Money(warning.Budget!.Value)})"
+                   : $"llevas el {warning.BudgetRatio:P0} del límite de {Format.Money(warning.Budget!.Value)}")
+        </MudAlert>
+    }
+
+    <div class="section-header">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Por categoría</MudText>
+        @if (_canAddLimit)
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Rounded.Add"
+                       OnClick="() => Dialogs.ShowCategoryBudgetDialogAsync(State.Month)">
+                Límite
+            </MudButton>
+        }
+    </div>
+    <MudPaper Class="pa-2 mb-3" Elevation="0" Outlined="true">
+        @if (_breakdown.Count == 0)
+        {
+            <MudText Typo="Typo.body2" Class="mud-text-secondary pa-2">
+                Fija un límite para una categoría y te avisaremos al llegar al 80 % y al 100 %.
+            </MudText>
+        }
+        else
+        {
+            @foreach (var spending in _breakdown)
+            {
+                <CategorySpendingRow @key="spending.CategoryId" Spending="spending" />
+            }
+        }
+    </MudPaper>
+
+    @if (_goals.Count > 0)
+    {
+        <div class="section-header">
+            <MudText Typo="Typo.h6" HtmlTag="h2">Objetivos</MudText>
+            <MudButton Href="ajustes/objetivos" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small">Ver todos</MudButton>
+        </div>
+        <MudPaper Class="pa-2 mb-3" Elevation="0" Outlined="true">
+            @foreach (var goal in _goals)
+            {
+                <GoalRow @key="goal.Id" Goal="goal" />
+            }
+        </MudPaper>
+    }
+
+    <div class="section-header">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Últimos gastos</MudText>
+        @if (_recent.Count > 0)
+        {
+            <MudButton Href="gastos" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small">Ver todos</MudButton>
+        }
+    </div>
+    <MudPaper Class="pa-2" Elevation="0" Outlined="true">
+        @if (_recent.Count == 0)
+        {
+            <EmptyState Icon="@Icons.Material.Rounded.ReceiptLong" Title="Sin gastos este mes"
+                        Text="Pulsa el botón + para apuntar el primero." />
+        }
+        else
+        {
+            @foreach (var expense in _recent)
+            {
+                <ExpenseRow @key="expense.Id" Expense="expense" Category="_categories.GetValueOrDefault(expense.CategoryId)"
+                            Today="State.Today" />
+            }
+        }
+    </MudPaper>
+}
+
+@code {
+    private const int RecentCount = 5;
+    private const int HomeGoalCount = 3;
+
+    private bool _loadFailed;
+    private MonthSummary? _summary;
+    private MonthSavings? _savings;
+    private IReadOnlyList<SavingsGoal> _goals = [];
+    private IReadOnlyList<Expense> _recent = [];
+    private Dictionary<Guid, Category> _categories = [];
+    private IReadOnlyList<CategorySpending> _breakdown = [];
+    private bool _canAddLimit;
+
+    protected override async Task OnInitializedAsync()
+    {
+        State.Changed += OnStateChanged;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var month = State.Month;
+        try
+        {
+            var budget = await Budgets.GetEffectiveAsync(month);
+            var income = await Incomes.GetEffectiveAsync(month);
+            var expenses = await Expenses.GetForMonthAsync(month);
+            var categories = await CategoryService.GetAllAsync();
+            var limits = await CategoryBudgets.GetEffectiveAsync(month);
+            _categories = categories.ToDictionary(c => c.Id);
+
+            _summary = BudgetCalculator.Summarize(month, budget, expenses, State.Today);
+            _savings = income is { } amount ? new MonthSavings(amount, _summary.Spent) : null;
+            _goals = (await GoalService.GetAllAsync()).Where(g => g.SavedAmount < g.TargetAmount).Take(HomeGoalCount).ToList();
+            _recent = expenses.Take(RecentCount).ToList();
+            _breakdown = CategoryBreakdown.Calculate(month, categories, limits, expenses);
+            _canAddLimit = categories.Any(c => !limits.ContainsKey(c.Id));
+            _loadFailed = false;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo cargar el resumen de {Month}.", month);
+            _loadFailed = true;
+        }
+    }
+
+    private void OnStateChanged() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private Task EditBudgetAsync() => Dialogs.ShowBudgetDialogAsync(State.Month, _summary?.Budget);
+
+    private Task EditIncomeAsync() => Dialogs.ShowIncomeDialogAsync(State.Month, _savings?.Income);
+
+    private static double ProgressValue(MonthSummary summary) =>
+        (double)Math.Min(1m, summary.SpentRatio ?? 0) * 100;
+
+    /// <summary>La tarjeta se vuelve roja al pasarse y la barra ámbar a partir del 80 %.</summary>
+    private static string? HeroClass(MonthSummary summary) => summary.SpentRatio switch
+    {
+        _ when summary.IsOverBudget => "numa-hero-over",
+        >= 0.8m => "numa-hero-near",
+        _ => null,
+    };
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

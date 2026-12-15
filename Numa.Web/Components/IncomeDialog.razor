@@ -1,0 +1,57 @@
+@inject IncomeService Incomes
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject ILogger<IncomeDialog> Logger
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+            @Format.MonthName(Month): nómina y otros ingresos. Se aplicará también a los meses siguientes que no tengan uno propio.
+        </MudText>
+        <AmountField @bind-Value="_amount" AllowZero="true" AutoFocus="true" OnEnter="SaveAsync" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="!IsValid || _saving" OnClick="SaveAsync">
+            Guardar
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public YearMonth Month { get; set; }
+    [Parameter] public decimal? Current { get; set; }
+
+    private decimal? _amount;
+    private bool _saving;
+
+    private bool IsValid => _amount is >= 0;
+
+    protected override void OnInitialized() => _amount = Current;
+
+    private async Task SaveAsync()
+    {
+        if (!IsValid || _saving)
+            return;
+
+        _saving = true;
+        try
+        {
+            await Incomes.SetAsync(Month, _amount!.Value);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron guardar los ingresos de {Month}.", Month);
+            Snackbar.Add(ex is ArgumentException ? "Revisa el importe." : "No se pudieron guardar los ingresos. Vuelve a intentarlo.",
+                Severity.Error);
+            _saving = false;
+            return;
+        }
+
+        State.NotifyDataChanged();
+        Snackbar.Add("Ingresos guardados", Severity.Success);
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+}

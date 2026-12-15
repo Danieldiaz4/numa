@@ -1,0 +1,21 @@
+<nav class="bottom-nav" aria-label="Navegación principal">
+    @foreach (var item in Items)
+    {
+        <NavLink href="@item.Href" Match="@item.Match" class="bottom-nav-item" ActiveClass="active">
+            <span class="bottom-nav-pill"><MudIcon Icon="@item.Icon" aria-hidden="true" /></span>
+            <span>@item.Label</span>
+        </NavLink>
+    }
+</nav>
+
+@code {
+    private sealed record NavItem(string Label, string Href, string Icon, NavLinkMatch Match = NavLinkMatch.Prefix);
+
+    private static readonly NavItem[] Items =
+    [
+        new("Inicio", "", Icons.Material.Rounded.Home, NavLinkMatch.All),
+        new("Gastos", "gastos", Icons.Material.Rounded.ReceiptLong),
+        new("Estadísticas", "estadisticas", Icons.Material.Rounded.BarChart),
+        new("Ajustes", "ajustes", Icons.Material.Rounded.Settings),
+    ];
+}

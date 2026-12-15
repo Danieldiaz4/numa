@@ -1,0 +1,78 @@
+@typeparam TItem
+
+@* Opciones de selección única con el patrón ARIA "radiogroup": solo la opción marcada (o la primera) entra en el
+   orden de tabulación, y las flechas, Inicio y Fin cambian la selección. Espacio e Intro también la marcan. *@
+<div class="@Class" style="@Style" role="radiogroup" aria-labelledby="@LabelledBy" aria-label="@Label">
+    @for (var i = 0; i < Items.Count; i++)
+    {
+        var index = i;
+        var item = Items[i];
+        var selected = IsSelected(item);
+        <button type="button" role="radio" aria-checked="@(selected ? "true" : "false")"
+                aria-label="@ItemLabel?.Invoke(item)" title="@ItemTitle?.Invoke(item)"
+                tabindex="@(index == TabStop ? 0 : -1)"
+                class="@ItemClass @(selected ? "selected" : null)" style="@ItemStyle?.Invoke(item)"
+                @ref="_buttons[index]"
+                @onclick="() => OnSelect.InvokeAsync(item)"
+                @onkeydown="e => OnKeyDownAsync(e, index)">
+            @ChildContent(item)
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<TItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public Func<TItem, bool> IsSelected { get; set; } = _ => false;
+    [Parameter] public EventCallback<TItem> OnSelect { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<TItem> ChildContent { get; set; } = default!;
+
+    /// <summary>Id del elemento que hace de etiqueta del grupo.</summary>
+    [Parameter] public string? LabelledBy { get; set; }
+
+    /// <summary>Etiqueta del grupo si no hay un elemento visible que la dé.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    /// <summary>Nombre accesible de cada opción, si su contenido no lo da (p. ej. un color o un icono).</summary>
+    [Parameter] public Func<TItem, string?>? ItemLabel { get; set; }
+    [Parameter] public Func<TItem, string?>? ItemTitle { get; set; }
+    [Parameter] public Func<TItem, string?>? ItemStyle { get; set; }
+
+    /// <summary>Clase CSS de cada opción; la marcada recibe además "selected".</summary>
+    [Parameter] public string? ItemClass { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+    [Parameter] public string? Style { get; set; }
+
+    private readonly Dictionary<int, ElementReference> _buttons = [];
+
+    /// <summary>Opción que recibe el foco con Tab: la marcada o, si no hay, la primera.</summary>
+    private int TabStop
+    {
+        get
+        {
+            for (var i = 0; i < Items.Count; i++)
+                if (IsSelected(Items[i]))
+                    return i;
+            return 0;
+        }
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e, int index)
+    {
+        var count = Items.Count;
+        var target = e.Key switch
+        {
+            "ArrowRight" or "ArrowDown" => (index + 1) % count,
+            "ArrowLeft" or "ArrowUp" => (index - 1 + count) % count,
+            "Home" => 0,
+            "End" => count - 1,
+            _ => -1,
+        };
+        if (target < 0)
+            return;
+
+        await OnSelect.InvokeAsync(Items[target]);
+        if (_buttons.TryGetValue(target, out var button))
+            await button.FocusAsync();
+    }
+}

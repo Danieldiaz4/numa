@@ -1,0 +1,55 @@
+@using ApexCharts
+@using Format = Numa.Web.Formatting.Format
+@inherits ThemedChart<MonthTotal>
+
+@* Barras con el gasto de cada mes y, si hay presupuesto, una línea con el que aplicaba. El mes seleccionado
+   se resalta; los meses que superaron su presupuesto se pintan en rojo. *@
+<div class="stats-chart" role="img" aria-label="@AriaLabel">
+    <ApexChart @key="Version" TItem="MonthTotal" Options="Options" Height="@ChartHeight">
+        <ApexPointSeries TItem="MonthTotal" Items="Items" Name="Gastado" SeriesType="SeriesType.Bar"
+                         XValue="t => Format.ShortMonth(t.Month)" YValue="t => t.Spent" Color="@PrimaryColor"
+                         PointColor="BarColor" Stroke="@(new SeriesStroke { Width = 0 })" />
+        @if (HasBudget)
+        {
+            <ApexPointSeries TItem="MonthTotal" Items="Items" Name="Presupuesto" SeriesType="SeriesType.Line"
+                             XValue="t => Format.ShortMonth(t.Month)" YValue="t => t.Budget" Color="@BudgetColor"
+                             Stroke="@(new SeriesStroke { Width = 2, Color = BudgetColor, DashSpace = 4 })" />
+        }
+    </ApexChart>
+</div>
+
+@code {
+    /// <summary>Mes que se está viendo; su barra se resalta.</summary>
+    [Parameter] public YearMonth? Selected { get; set; }
+
+    private bool HasBudget => Items.Any(t => t.Budget is not null);
+
+    private string PrimaryColor => IsDarkMode ? "#9DBDF5" : "#2453A6";
+    private string MutedColor => IsDarkMode ? "#5672A6" : "#A9BFE3";
+    private string OverColor => IsDarkMode ? "#F87171" : "#DC2626";
+    private string BudgetColor => IsDarkMode ? "#A8B2C5" : "#667185";
+
+    private string BarColor(MonthTotal total) =>
+        total.Spent > total.Budget ? OverColor
+        : Selected is null || total.Month == Selected ? PrimaryColor
+        : MutedColor;
+
+    private string AriaLabel =>
+        "Gasto por mes: " + string.Join(", ", Items.Select(t => $"{Format.MonthName(t.Month)} {Format.Money(t.Spent)}"));
+
+    protected override ApexChartOptions<MonthTotal> BuildOptions()
+    {
+        var options = BaseOptions();
+        options.Legend = new Legend { Show = false };
+        options.Markers = new Markers { Size = 0 };
+        options.Stroke = new Stroke { Curve = Curve.Stepline };
+        options.PlotOptions = new PlotOptions
+        {
+            Bar = new PlotOptionsBar { BorderRadius = 4, ColumnWidth = "60%" },
+        };
+        options.Yaxis = [new YAxis { Min = 0, ForceNiceScale = true, Labels = new YAxisLabels { Formatter = CompactEuroFormatter } }];
+        options.Tooltip.Shared = true;
+        options.Tooltip.Intersect = false;
+        return options;
+    }
+}

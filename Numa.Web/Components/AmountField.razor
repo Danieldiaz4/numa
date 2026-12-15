@@ -1,0 +1,61 @@
+@using System.Globalization
+
+@* Campo de importe en euros. Acepta coma o punto decimal y valida formato y rango (ver AmountParser y AmountRules).
+   Mientras el texto no es válido notifica null, así el diálogo deja Guardar deshabilitado. *@
+@if (Large)
+{
+    <MudText Typo="Typo.caption" Align="Align.Center" Class="mud-text-secondary d-block" aria-hidden="true">@Label</MudText>
+}
+<MudTextField T="string" Value="_text" ValueChanged="OnTextChanged" Label="@(Large ? null : Label)" aria-label="@(Large ? $"{Label} en euros" : null)"
+              Variant="@(Large ? Variant.Text : Variant.Outlined)" Underline="!Large" Placeholder="@(Large ? "0" : null)"
+              Adornment="Adornment.End" AdornmentText="€" InputMode="@(InputMode.@decimal)" Immediate="true"
+              AutoFocus="AutoFocus" OnKeyDown="OnKeyDownAsync" Class="@(Large ? $"amount-field-large {Class}" : Class)" MaxLength="20"
+              Error="_error is not null" ErrorText="@_error" HelperText="@HelperText" />
+
+@code {
+    [Parameter] public decimal? Value { get; set; }
+    [Parameter] public EventCallback<decimal?> ValueChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "Importe";
+    [Parameter] public bool AutoFocus { get; set; }
+    [Parameter] public string? Class { get; set; }
+    /// <summary>Importe grande, centrado y sin recuadro: para cuando es el dato principal del formulario.</summary>
+    [Parameter] public bool Large { get; set; }
+    [Parameter] public string? HelperText { get; set; }
+
+    /// <summary>Si se admite 0 (el presupuesto del mes); si no, el importe debe ser mayor que 0.</summary>
+    [Parameter] public bool AllowZero { get; set; }
+
+    /// <summary>Se invoca al pulsar Intro, para poder guardar sin tocar el botón.</summary>
+    [Parameter] public EventCallback OnEnter { get; set; }
+
+    private string? _text;
+    private decimal? _lastParsed;
+    private string? _error;
+
+    protected override void OnParametersSet()
+    {
+        // Solo se reescribe el texto si el valor cambia desde fuera, para no pisar lo que se está tecleando.
+        if (Value != _lastParsed)
+        {
+            _text = Value?.ToString("0.##", CultureInfo.CurrentCulture);
+            _lastParsed = Value;
+            _error = null;
+        }
+    }
+
+    private async Task OnTextChanged(string? text)
+    {
+        _text = text;
+        var result = AmountParser.Parse(text, AllowZero);
+        // Un campo vacío no se marca como error: basta con que Guardar siga deshabilitado.
+        _error = string.IsNullOrWhiteSpace(text) ? null : result.Error;
+        _lastParsed = result.Amount;
+        await ValueChanged.InvokeAsync(result.Amount);
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await OnEnter.InvokeAsync();
+    }
+}

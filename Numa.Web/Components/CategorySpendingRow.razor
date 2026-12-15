@@ -1,0 +1,68 @@
+@inject IDialogService Dialogs
+@inject AppState State
+
+@* Gasto de una categoría en el mes y, si tiene límite, cuánto lleva consumido. Al tocarla se edita el límite. *@
+<button type="button" class="list-row align-start" disabled="@(Spending.Category is null)" @onclick="EditBudgetAsync"
+        aria-label="@AriaLabel">
+    <CategoryAvatar Category="Spending.Category" />
+    <span class="list-row-text">
+        <span class="d-flex align-baseline gap-2">
+            <MudText Typo="Typo.body1" Class="flex-grow-1 text-truncate">@Name</MudText>
+            <MudText Typo="Typo.body2" Class="tabular-nums font-weight-medium">
+                @Format.Money(Spending.Spent)@if (Spending.Budget is decimal budget)
+                {
+                    <span class="mud-text-secondary"> / @Format.Money(budget)</span>
+                }
+            </MudText>
+        </span>
+        @if (Spending.Budget is not null)
+        {
+            <MudProgressLinear Value="ProgressValue" Color="ProgressColor" Rounded="true" Size="Size.Small" Class="my-1" />
+            <MudText Typo="Typo.caption" Class="@($"d-block {StatusClass}")">@StatusText</MudText>
+        }
+        else
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">
+                @Spending.Share.ToString("P0") del gasto · sin límite
+            </MudText>
+        }
+    </span>
+</button>
+
+@code {
+    [Parameter, EditorRequired] public CategorySpending Spending { get; set; } = default!;
+
+    private string Name => Spending.Category?.Name ?? "Sin categoría";
+
+    private double ProgressValue => (double)Math.Min(1m, Spending.BudgetRatio ?? 0) * 100;
+
+    private Color ProgressColor => Spending.Status switch
+    {
+        BudgetStatus.OverLimit => Color.Error,
+        BudgetStatus.NearLimit => Color.Warning,
+        _ => Color.Primary,
+    };
+
+    private string StatusText => Spending.Status switch
+    {
+        BudgetStatus.OverLimit when Spending.Remaining < 0 => $"Te has pasado {Format.Money(-Spending.Remaining!.Value)} ({Spending.BudgetRatio:P0})",
+        BudgetStatus.OverLimit => "Límite alcanzado (100 %)",
+        _ => $"Quedan {Format.Money(Spending.Remaining!.Value)} ({Spending.BudgetRatio:P0} usado)",
+    };
+
+    private string StatusClass => Spending.Status switch
+    {
+        BudgetStatus.OverLimit => "mud-error-text",
+        BudgetStatus.NearLimit => "mud-warning-text",
+        _ => "mud-text-secondary",
+    };
+
+    private string AriaLabel => Spending.Budget is null
+        ? $"{Name}: {Format.Money(Spending.Spent)}, sin límite. Fijar límite"
+        : $"{Name}: {Format.Money(Spending.Spent)} de {Format.Money(Spending.Budget.Value)}. {StatusText}. Editar límite";
+
+    private Task EditBudgetAsync() =>
+        Spending.Category is null
+            ? Task.CompletedTask
+            : Dialogs.ShowCategoryBudgetDialogAsync(State.Month, Spending.Category, Spending.Budget);
+}

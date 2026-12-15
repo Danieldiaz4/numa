@@ -1,0 +1,22 @@
+@typeparam TValue
+
+@* Botones segmentados de selección única (frecuencia, tema...), accesibles como radiogroup (ver ChoiceGroup). *@
+<ChoiceGroup TItem="(TValue Value, string Text)" Items="Options" IsSelected="o => EqualityComparer<TValue>.Default.Equals(o.Value, Value)"
+             OnSelect="o => ValueChanged.InvokeAsync(o.Value)" LabelledBy="@LabelledBy" Label="@Label"
+             Class="@($"segmented-choice {Class}")" ItemClass="segmented-option">
+    @context.Text
+</ChoiceGroup>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<(TValue Value, string Text)> Options { get; set; } = [];
+    [Parameter] public TValue? Value { get; set; }
+    [Parameter] public EventCallback<TValue> ValueChanged { get; set; }
+
+    /// <summary>Id del elemento que hace de etiqueta del grupo.</summary>
+    [Parameter] public string? LabelledBy { get; set; }
+
+    /// <summary>Etiqueta del grupo si no hay un elemento visible que la dé.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public string? Class { get; set; }
+}

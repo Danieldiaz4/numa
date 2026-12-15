@@ -1,0 +1,33 @@
+@implements IDisposable
+@inject AppState State
+
+<div class="month-selector">
+    <MudIconButton Icon="@Icons.Material.Rounded.ChevronLeft" Size="Size.Small" aria-label="Mes anterior"
+                   OnClick="() => State.SetMonth(State.Month.Previous())" />
+
+    <div class="month-selector-label">
+        @* aria-live: al cambiar de mes con las flechas, el lector anuncia el nuevo. *@
+        <MudText Typo="Typo.subtitle2" aria-live="polite">@(Short ? Format.ShortMonthYear(State.Month) : Format.MonthName(State.Month))</MudText>
+        @if (!State.IsCurrentMonth)
+        {
+            <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Class="month-selector-today"
+                       OnClick="() => State.SetMonth(YearMonth.From(State.Today))">
+                Mes actual
+            </MudButton>
+        }
+    </div>
+
+    <MudIconButton Icon="@Icons.Material.Rounded.ChevronRight" Size="Size.Small" aria-label="Mes siguiente"
+                   OnClick="() => State.SetMonth(State.Month.Next())" />
+</div>
+
+@code {
+    /// <summary>Mes abreviado ("Dic 2026"), para compartir línea con títulos largos.</summary>
+    [Parameter] public bool Short { get; set; }
+
+    protected override void OnInitialized() => State.Changed += OnStateChanged;
+
+    private void OnStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => State.Changed -= OnStateChanged;
+}

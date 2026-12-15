@@ -1,0 +1,129 @@
+@inject PinLockService Pin
+@inject ILogger<LockScreen> Logger
+
+@* Pide el PIN con un teclado propio (también acepta el teclado físico). Se comprueba al teclear la última cifra.
+   Tras varios fallos seguidos se bloquea unos segundos. *@
+<div class="lock-screen" role="dialog" aria-modal="true" aria-labelledby="lock-title" tabindex="-1"
+     @ref="_root" @onkeydown="OnKeyDownAsync">
+    <span class="numa-brand-mark" aria-hidden="true">N</span>
+    <MudText Typo="Typo.h6" HtmlTag="h1" id="lock-title">Introduce tu PIN</MudText>
+
+    <div class="@($"lock-dots {(_shake ? "shake" : "")}")" aria-hidden="true">
+        @for (var i = 0; i < PinLength; i++)
+        {
+            <span class="@(i < _entered.Length ? "filled" : null)"></span>
+        }
+    </div>
+    <MudText Typo="Typo.body2" Class="@(_message is null ? "mud-text-secondary" : "mud-error-text")" aria-live="assertive" Style="min-height: 1.5em">
+        @(_checking ? "Comprobando…" : _message ?? $"{_entered.Length} de {PinLength} cifras")
+    </MudText>
+
+    <div class="lock-keypad">
+        @foreach (var digit in "123456789")
+        {
+            <button type="button" disabled="@Blocked" aria-label="@digit" @onclick="() => PressAsync(digit)">@digit</button>
+        }
+        <span></span>
+        <button type="button" disabled="@Blocked" aria-label="0" @onclick="() => PressAsync('0')">0</button>
+        <button type="button" class="lock-key-icon" disabled="@(Blocked || _entered.Length == 0)" aria-label="Borrar última cifra"
+                @onclick="Backspace">
+            <MudIcon Icon="@Icons.Material.Rounded.Backspace" aria-hidden="true" />
+        </button>
+    </div>
+
+    <MudText Typo="Typo.caption" Class="mud-text-secondary text-center" Style="max-width: 18rem">
+        ¿Lo has olvidado? Borra los datos de este sitio en los ajustes del navegador y restaura una copia de seguridad.
+    </MudText>
+</div>
+
+@code {
+    private const int MaxAttempts = 5;
+    private static readonly TimeSpan Cooldown = TimeSpan.FromSeconds(30);
+
+    [Parameter, EditorRequired] public int PinLength { get; set; }
+    [Parameter] public EventCallback OnUnlocked { get; set; }
+
+    private ElementReference _root;
+    private string _entered = "";
+    private string? _message;
+    private bool _checking;
+    private bool _shake;
+    private int _failures;
+    private DateTime? _blockedUntil;
+
+    private bool Blocked => _checking || _blockedUntil > DateTime.UtcNow;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+            await _root.FocusAsync();
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key is [var c] && char.IsAsciiDigit(c))
+            await PressAsync(c);
+        else if (e.Key == "Backspace")
+            Backspace();
+    }
+
+    private void Backspace()
+    {
+        if (!Blocked && _entered.Length > 0)
+            _entered = _entered[..^1];
+    }
+
+    private async Task PressAsync(char digit)
+    {
+        if (Blocked || _entered.Length >= PinLength)
+            return;
+
+        _entered += digit;
+        _message = null;
+        _shake = false;
+        if (_entered.Length < PinLength)
+            return;
+
+        _checking = true;
+        StateHasChanged();
+        bool ok;
+        try
+        {
+            ok = await Pin.VerifyAsync(_entered);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo comprobar el PIN.");
+            ok = false;
+        }
+        _checking = false;
+
+        if (ok)
+        {
+            await OnUnlocked.InvokeAsync();
+            return;
+        }
+
+        _entered = "";
+        _shake = true;
+        _failures++;
+        if (_failures >= MaxAttempts)
+        {
+            _failures = 0;
+            _blockedUntil = DateTime.UtcNow + Cooldown;
+            _message = $"Demasiados intentos. Espera {Cooldown.TotalSeconds:0} segundos.";
+            _ = UnblockLaterAsync();
+        }
+        else
+        {
+            _message = "PIN incorrecto";
+        }
+    }
+
+    private async Task UnblockLaterAsync()
+    {
+        await Task.Delay(Cooldown);
+        _message = null;
+        await InvokeAsync(StateHasChanged);
+    }
+}

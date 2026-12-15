@@ -1,0 +1,234 @@
+@inject CategoryService CategoryService
+@inject RecurringExpenseService Recurring
+@inject AppState State
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+@inject ILogger<RecurringExpenseDialog> Logger
+
+<MudDialog>
+    <DialogContent>
+        <AmountField @bind-Value="_amount" AutoFocus="@(Item is null)" OnEnter="SaveAsync" Class="mb-4" />
+
+        <MudText Typo="Typo.caption" Class="mud-text-secondary" id="recurring-category-label">Categoría</MudText>
+        @if (_categories is null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="my-3" />
+        }
+        else if (_categories.Count == 0)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="my-2">No hay categorías.</MudAlert>
+        }
+        else
+        {
+            <CategoryPicker Categories="_categories" @bind-Value="_categoryId" LabelledBy="recurring-category-label" Class="mb-4" />
+        }
+
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block" id="recurring-frequency-label">Se repite</MudText>
+        <SegmentedChoice TValue="RecurrenceFrequency" Options="Frequencies" @bind-Value="_frequency"
+                         LabelledBy="recurring-frequency-label" Class="mb-4" />
+
+        <MudDatePicker @bind-Date="_startDate" Label="Primer cargo" Variant="Variant.Outlined" PickerVariant="PickerVariant.Dialog"
+                       DateFormat="dd/MM/yyyy" Editable="false" HelperText="@ScheduleHint" Class="mb-3"
+                       MinDate="ExpenseDates.Min.ToDateTime(TimeOnly.MinValue)"
+                       MaxDate="ExpenseDates.LatestFor(State.Today).ToDateTime(TimeOnly.MinValue)"
+                       Error="StartDate is not null && !IsDateValid" ErrorText="Fecha fuera del intervalo permitido" />
+
+        @if (PastOccurrences > 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Variant="Variant.Text" Class="mb-3">
+                @(PastOccurrences == 1
+                    ? "Al guardar se apuntará ya 1 gasto, con esa fecha."
+                    : $"Al guardar se apuntarán ya {PastOccurrences} gastos, desde esa fecha.")
+            </MudAlert>
+        }
+
+        <MudTextField T="string" @bind-Value="_note" Label="Nota (opcional)" Variant="Variant.Outlined"
+                      MaxLength="RecurringExpenseService.MaxNoteLength" Counter="RecurringExpenseService.MaxNoteLength"
+                      Immediate="true" Class="mb-3" OnKeyDown="OnKeyDownAsync" />
+
+        <MudSelect T="PaymentMethod" @bind-Value="_paymentMethod" Label="Forma de pago" Variant="Variant.Outlined">
+            @foreach (var method in Enum.GetValues<PaymentMethod>())
+            {
+                <MudSelectItem Value="method">@PaymentMethodName(method)</MudSelectItem>
+            }
+        </MudSelect>
+    </DialogContent>
+    <DialogActions>
+        @if (Item is not null)
+        {
+            <MudButton Color="Color.Error" StartIcon="@Icons.Material.Rounded.Delete" OnClick="DeleteAsync"
+                       Disabled="_saving" Class="mr-auto">
+                Eliminar
+            </MudButton>
+        }
+        <MudButton OnClick="() => MudDialog.Cancel()">Cancelar</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="!IsValid || _saving" OnClick="SaveAsync">
+            Guardar
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    /// <summary>Recurrente a editar, o null para crear uno. No se modifica hasta guardar.</summary>
+    [Parameter] public RecurringExpense? Item { get; set; }
+
+    private IReadOnlyList<Category>? _categories;
+    private decimal? _amount;
+    private Guid? _categoryId;
+    private RecurrenceFrequency _frequency = RecurrenceFrequency.Monthly;
+    private DateTime? _startDate;
+    private string? _note;
+    private PaymentMethod _paymentMethod = PaymentMethod.Card;
+    private bool _saving;
+
+    private static readonly IReadOnlyList<(RecurrenceFrequency Value, string Text)> Frequencies =
+        [.. new[] { RecurrenceFrequency.Weekly, RecurrenceFrequency.Monthly, RecurrenceFrequency.Yearly }.Select(f => (f, FrequencyName(f)))];
+
+    private bool IsValid => _amount > 0 && _categoryId is not null && _startDate is not null && IsDateValid;
+
+    private bool IsDateValid => StartDate is { } d && ExpenseDates.IsValid(d);
+
+    private DateOnly? StartDate => _startDate is { } d ? DateOnly.FromDateTime(d) : null;
+
+    /// <summary>Ocurrencias ya vencidas que se generarán al guardar (solo en un recurrente nuevo).</summary>
+    private int PastOccurrences => Item is null && StartDate is { } start && start <= State.Today
+        ? RecurrenceCalculator.Between(start, _frequency, start, State.Today).Count()
+        : 0;
+
+    private string? ScheduleHint => StartDate is { } start ? _frequency switch
+    {
+        RecurrenceFrequency.Weekly => $"Cada {start.ToString("dddd")}",
+        RecurrenceFrequency.Monthly when start.Day > 28 => $"El día {start.Day} de cada mes (o el último día si el mes es más corto)",
+        RecurrenceFrequency.Monthly => $"El día {start.Day} de cada mes",
+        RecurrenceFrequency.Yearly when start is { Month: 2, Day: 29 } => "Cada 29 de febrero (el 28 en los años no bisiestos)",
+        _ => $"Cada {start.ToString("d 'de' MMMM")}",
+    } : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (Item is { } r)
+        {
+            _amount = r.Amount;
+            _categoryId = r.CategoryId;
+            _frequency = r.Frequency;
+            _startDate = r.StartDate.ToDateTime(TimeOnly.MinValue);
+            _note = r.Note;
+            _paymentMethod = r.PaymentMethod;
+        }
+        else
+        {
+            _startDate = State.Today.ToDateTime(TimeOnly.MinValue);
+        }
+
+        try
+        {
+            _categories = await CategoryService.GetAllAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudieron cargar las categorías.");
+            Snackbar.Add("No se pudieron cargar las categorías.", Severity.Error);
+            _categories = [];
+        }
+
+        if (_categoryId is null || _categories.All(c => c.Id != _categoryId))
+            _categoryId = _categories.FirstOrDefault(c => c.Id == State.LastCategoryId)?.Id ?? _categories.FirstOrDefault()?.Id;
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+            await SaveAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!IsValid || _saving)
+            return;
+
+        _saving = true;
+        var item = new RecurringExpense
+        {
+            Id = Item?.Id ?? Guid.NewGuid(),
+            Amount = _amount!.Value,
+            CategoryId = _categoryId!.Value,
+            Frequency = _frequency,
+            StartDate = StartDate!.Value,
+            Note = _note,
+            PaymentMethod = _paymentMethod,
+            Active = Item?.Active ?? true,
+        };
+        try
+        {
+            await Recurring.SaveAsync(item);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo guardar el gasto recurrente.");
+            Snackbar.Add(ex is ArgumentException ? "Revisa el importe y la fecha." : "No se pudo guardar el gasto recurrente. Vuelve a intentarlo.",
+                Severity.Error);
+            _saving = false;
+            return;
+        }
+
+        var generated = 0;
+        try
+        {
+            generated = item.Active ? await Recurring.GenerateDueAsync(State.Today) : 0;
+        }
+        catch (Exception ex)
+        {
+            // El recurrente ya está guardado; los gastos pendientes se generarán la próxima vez que se abra la app.
+            Logger.LogError(ex, "No se pudieron generar los gastos del recurrente {Id}.", item.Id);
+        }
+
+        State.NotifyDataChanged();
+        Snackbar.Add(Item is null ? "Gasto recurrente creado" : "Gasto recurrente actualizado", Severity.Success);
+        if (generated > 0)
+            Snackbar.Add(generated == 1 ? "Se ha apuntado 1 gasto" : $"Se han apuntado {generated} gastos", Severity.Info);
+        MudDialog.Close(DialogResult.Ok(item));
+    }
+
+    private async Task DeleteAsync()
+    {
+        var confirmed = await Dialogs.ShowMessageBoxAsync(
+            "Eliminar gasto recurrente", "Dejará de apuntarse. Los gastos que ya generó se conservan.",
+            yesText: "Eliminar", cancelText: "Cancelar");
+        if (confirmed != true)
+            return;
+
+        _saving = true;
+        try
+        {
+            await Recurring.DeleteAsync(Item!.Id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "No se pudo eliminar el gasto recurrente {Id}.", Item!.Id);
+            Snackbar.Add("No se pudo eliminar el gasto recurrente. Vuelve a intentarlo.", Severity.Error);
+            _saving = false;
+            return;
+        }
+        State.NotifyDataChanged();
+        Snackbar.Add("Gasto recurrente eliminado", Severity.Info);
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+
+    /// <summary>"Semanal", "Mensual" o "Anual".</summary>
+    public static string FrequencyName(RecurrenceFrequency frequency) => frequency switch
+    {
+        RecurrenceFrequency.Weekly => "Semanal",
+        RecurrenceFrequency.Monthly => "Mensual",
+        _ => "Anual",
+    };
+
+    private static string PaymentMethodName(PaymentMethod method) => method switch
+    {
+        PaymentMethod.Card => "Tarjeta",
+        PaymentMethod.Cash => "Efectivo",
+        PaymentMethod.Transfer => "Transferencia",
+        _ => "Otro",
+    };
+}
