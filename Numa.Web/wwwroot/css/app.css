@@ -181,6 +181,16 @@ h1:focus {
     text-transform: none !important;
 }
 
+.month-selector-today .mud-button-icon-start,
+.month-selector-today .mud-button-icon-end {
+    margin-left: 2px;
+    margin-right: 2px;
+}
+
+.month-selector-today .mud-icon-root {
+    font-size: 0.9rem !important;
+}
+
 /* ---- Tarjeta principal (presupuesto) ---- */
 
 .numa-hero {
