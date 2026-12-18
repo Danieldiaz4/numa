@@ -10,9 +10,13 @@
         <MudText Typo="Typo.subtitle2" aria-live="polite">@(Short ? Format.ShortMonthYear(State.Month) : Format.MonthName(State.Month))</MudText>
         @if (!State.IsCurrentMonth)
         {
+            @* Acción para volver, no una etiqueta: nombra el mes de destino y la flecha indica hacia dónde. *@
             <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Class="month-selector-today"
-                       OnClick="() => State.SetMonth(YearMonth.From(State.Today))">
-                Mes actual
+                       StartIcon="@(IsFuture ? Icons.Material.Rounded.ArrowBack : null)"
+                       EndIcon="@(IsFuture ? null : Icons.Material.Rounded.ArrowForward)"
+                       aria-label="@($"Volver al mes actual, {Format.MonthName(CurrentMonth)}")"
+                       OnClick="() => State.SetMonth(CurrentMonth)">
+                Volver a @Format.ShortMonthYear(CurrentMonth)
             </MudButton>
         }
     </div>
@@ -24,6 +28,11 @@
 @code {
     /// <summary>Mes abreviado ("Dic 2026"), para compartir línea con títulos largos.</summary>
     [Parameter] public bool Short { get; set; }
+
+    private YearMonth CurrentMonth => YearMonth.From(State.Today);
+
+    /// <summary>El mes visto es posterior al actual (para volver hay que ir hacia atrás).</summary>
+    private bool IsFuture => State.Month > CurrentMonth;
 
     protected override void OnInitialized() => State.Changed += OnStateChanged;
 
