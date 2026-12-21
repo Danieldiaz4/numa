@@ -73,7 +73,7 @@ Riesgos que condicionan el diseño: iOS puede borrar datos de PWAs poco usadas (
 
 ## Reglas de trabajo
 
-- Los tests de `Numa.Tests` siguen el patrón `Metodo_Condicion` con `InMemoryRepository<T>`.
+- Los tests de `Numa.Tests` se nombran `Metodo_Condicion_Resultado` (o `Metodo_Resultado` si no hay condición) y usan `InMemoryRepository<T>` cuando necesitan un repositorio.
 - **Compilar siempre** (`dotnet build Numa.slnx`) antes de dar un cambio por terminado; si toca la UI, verificarlo en el navegador.
 - Mantener la lógica de negocio en `Numa.Core`, sin referencias a Blazor/MudBlazor/JS.
 - Escribir código como el existente: comentarios `///` en español y breves, nombres en inglés, expresiones *expression-bodied* cuando caben.
