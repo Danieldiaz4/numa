@@ -4,6 +4,13 @@ Control de gastos mensuales que funciona en el móvil y en el ordenador, sin tie
 
 **[Abrir Numa](https://danieldiaz4.github.io/numa/)**
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/images/capturas-oscuro.png">
+  <img src=".github/images/capturas-claro.png" alt="Numa en el móvil: resumen del mes, lista de gastos, estadísticas y resumen anual" width="100%">
+</picture>
+
+*Capturas reales de la app con datos de ejemplo.*
+
 ## Qué hace
 
 - **Gastos y presupuesto:** alta rápida, presupuesto mensual y límites por categoría, con avisos al 80 % y al 100 %.
